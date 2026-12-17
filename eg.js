@@ -35,7 +35,7 @@
     var h = '';
     if ((d.proximas || []).length) h += '<div class="card"><b>Próxima mantención</b>' + d.proximas.map(function (p) { return '<div class="fila"><span>' + EG.esc(p.item) + '</span><span class="muted">' + EG.esc([km(p.km), EG.fecha(p.fecha)].filter(Boolean).join(' o ')) + '</span></div>'; }).join('') + '</div>';
     if ((d.items || []).length) h += '<div class="card"><b>Último cambio</b>' + d.items.map(function (x) { return '<div class="fila"><span>' + EG.esc(x.item) + '</span><span class="muted">' + EG.esc(cuando(x)) + '</span></div>'; }).join('') + '</div>';
-    if (d.ultimo) h += '<p class="muted">Último km registrado en el taller: ' + EG.esc(km(d.ultimo.km)) + ' (' + EG.esc(EG.fecha(d.ultimo.fecha)) + ').</p>';
+    if (d.ultimo) h += '<p class="muted">Último km registrado en el taller: ' + EG.esc(km(d.ultimo.km)) + ' (' + EG.esc(d.ultimo.aprox ? 'aprox. ' + String(d.ultimo.fecha || '').slice(0, 4) : EG.fecha(d.ultimo.fecha)) + ').</p>';
     return h || '<p class="muted">Todavía no hay datos de mantención.</p>';
   };
 
@@ -49,35 +49,55 @@
     }).join('');
   };
 
-  /* ── Presupuesto (A3) ── */
+  /* ── Presupuesto (A3) ──
+   * 1.33: valores con IVA incluido (sin desglose) y grupos de alternativas (x.alternativa): el cliente elige una opción
+   * por grupo (radio); en grupos opcionales puede elegir "Ninguna". Los opcionales sueltos se marcan con casilla. */
   EG.presupuestoHtml = function (p, k, idx) {
-    var t = p.taller || {}, v = p.vehiculo, iva = p.iva_pct || 19, pre = 'ps' + idx;
-    var nec = (p.items || []).filter(function (x) { return !x.opcional; }), opc = (p.items || []).filter(function (x) { return x.opcional; });
-    var fila = function (x, chk) {
-      var marca = x.aceptado === true ? ' <span class="chip ok">Incluido</span>' : x.aceptado === false ? ' <span class="chip">No incluido</span>' : '';
-      return '<tr><td>' + (chk ? '<label class="opc"><input type="checkbox" class="' + pre + '-opc" value="' + EG.esc(x.id) + '" data-t="' + Number(x.total) + '"> ' : '') + EG.esc(x.descripcion) + (chk ? '</label>' : '') + marca + '</td><td class="n">' + EG.esc(EG.num(x.cantidad)) + (x.unidad ? ' ' + EG.esc(x.unidad) : '') + '</td><td class="n">' + EG.pesos(x.precio_unitario) + '</td><td class="n">' + EG.pesos(x.total) + '</td></tr>';
+    var t = p.taller || {}, v = p.vehiculo, iva = p.iva_pct || 19, pre = 'ps' + idx, resp = !!p.puede_responder;
+    var ci = function (n) { n = Number(n) || 0; return n + Math.round(n * iva / 100); };
+    var items = p.items || [], grupos = [], gIdx = {};
+    items.forEach(function (x) {
+      if (!x.alternativa) return;
+      var key = String(x.alternativa).toLowerCase();
+      if (gIdx[key] === undefined) { gIdx[key] = grupos.length; grupos.push({ nombre: x.alternativa, opcional: !!x.opcional, items: [] }); }
+      grupos[gIdx[key]].items.push(x);
+    });
+    var nec = items.filter(function (x) { return !x.opcional && !x.alternativa; }), opc = items.filter(function (x) { return x.opcional && !x.alternativa; });
+    var gNec = grupos.filter(function (g) { return !g.opcional; }), gOpc = grupos.filter(function (g) { return g.opcional; });
+    var marca = function (x) { return x.aceptado === true ? ' <span class="chip ok">Incluido</span>' : x.aceptado === false ? ' <span class="chip">No incluido</span>' : ''; };
+    var cant = function (x) { return EG.esc(EG.num(x.cantidad)) + (x.unidad ? ' ' + EG.esc(x.unidad) : ''); };
+    var fila = function (x, input) {
+      return '<tr><td>' + (input ? '<label class="opc">' + input + ' ' : '') + EG.esc(x.descripcion) + (input ? '</label>' : '') + marca(x) + '</td><td class="n">' + cant(x) + '</td><td class="n">' + EG.pesos(ci(x.precio_unitario)) + '</td><td class="n">' + EG.pesos(ci(x.total)) + '</td></tr>';
     };
-    var tabla = function (l, chk) { return '<table class="items"><thead><tr><th>Detalle</th><th class="n">Cant.</th><th class="n">Unitario</th><th class="n">Total</th></tr></thead><tbody>' + l.map(function (x) { return fila(x, chk); }).join('') + '</tbody></table>'; };
-    var tot = (p.totales || {}).necesario || { neto: 0, iva: 0, total: 0 };
+    var tabla = function (filas) { return '<table class="items"><thead><tr><th>Detalle</th><th class="n">Cant.</th><th class="n">Unitario</th><th class="n">Total</th></tr></thead><tbody>' + filas + '</tbody></table>'; };
+    var chk = function (x) { return resp ? '<input type="checkbox" class="' + pre + '-sel" value="' + EG.esc(x.id) + '" data-t="' + Number(x.total) + '">' : ''; };
+    var grupoHtml = function (g, gi) {
+      var nombre = pre + '-g' + gi;
+      var filas = g.items.map(function (x) { return fila(x, resp ? '<input type="radio" class="' + pre + '-sel" name="' + nombre + '" value="' + EG.esc(x.id) + '" data-t="' + Number(x.total) + '">' : ''); }).join('');
+      if (resp && g.opcional) filas += '<tr><td colspan="4"><label class="opc"><input type="radio" class="' + pre + '-sel" name="' + nombre + '" value="" data-t="0" checked> Ninguna</label></td></tr>';
+      return '<h4>' + EG.esc(g.nombre) + (resp ? ' <span class="muted">· elige una' + (g.opcional ? ' (o ninguna)' : '') + '</span>' : '') + '</h4>' + tabla(filas);
+    };
+    var fijoNeto = nec.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
     var banner = p.estado === 'Autorizado' ? '<div class="aviso ok">Presupuesto autorizado' + (p.cerrado ? ' el ' + EG.esc(EG.fecha(p.cerrado)) : '') + '.</div>'
       : p.estado === 'Rechazado' ? '<div class="aviso">Presupuesto no autorizado' + (p.cerrado ? ' (' + EG.esc(EG.fecha(p.cerrado)) + ')' : '') + '.</div>'
       : p.vencido ? '<div class="aviso">Este presupuesto venció el ' + EG.esc(EG.fecha(p.vence)) + '. Pide uno actualizado a Eisen Garage.</div>' : '';
+    var totalHtml;
+    if (p.estado === 'Autorizado' && p.totales && p.totales.aceptado) totalHtml = '<table class="tot"><tr class="g"><td>Total autorizado</td><td class="n">' + EG.pesos(p.totales.aceptado.total) + '</td></tr></table>';
+    else if (resp) totalHtml = '<table class="tot"><tr class="g"><td>Total a pagar</td><td class="n" id="' + pre + '-tot">' + EG.pesos(ci(fijoNeto)) + '</td></tr></table><p class="muted peq" id="' + pre + '-falta"></p>';
+    else { var tn = (p.totales || {}).necesario || {}; totalHtml = '<table class="tot"><tr class="g"><td>Total' + (tn.desde ? ' desde' : '') + '</td><td class="n">' + EG.pesos(tn.total) + '</td></tr></table>'; }
     var h = '<article class="card presupuesto" id="' + pre + '">' + banner +
       '<div class="emisor"><b>' + EG.esc(t.razon_social || 'Eisen Garage SpA') + '</b><span>RUT ' + EG.esc(t.rut || '') + ' · ' + EG.esc(t.direccion || '') + ' · ' + EG.esc(t.correo || '') + '</span></div>' +
       '<h2>Presupuesto ' + EG.esc(p.codigo) + '</h2>' +
-      '<p class="muted">Emitido el ' + EG.esc(EG.fecha(p.fecha)) + (p.vence ? ' · válido hasta el ' + EG.esc(EG.fecha(p.vence)) : '') + (p.revision > 1 ? ' · versión ' + EG.esc(p.revision) : '') + '</p>' +
+      '<p class="muted">Emitido el ' + EG.esc(EG.fecha(p.fecha)) + (p.vence ? ' · válido hasta el ' + EG.esc(EG.fecha(p.vence)) : '') + (p.revision > 1 ? ' · versión ' + EG.esc(p.revision) : '') + ' · valores con IVA incluido</p>' +
       '<dl class="kv">' + (p.cliente && p.cliente.nombre ? '<dt>Cliente</dt><dd>' + EG.esc(p.cliente.nombre) + '</dd>' : '') + (v ? '<dt>Vehículo</dt><dd>' + EG.esc(EG.vehiculo(v)) + (v.patente ? ' · ' + EG.esc(String(v.patente).toUpperCase()) : '') + '</dd>' : '') + '<dt>Trabajo</dt><dd>' + EG.esc(p.titulo) + '</dd></dl>' +
       (p.diagnostico ? '<h3>Diagnóstico y propuesta</h3><pre>' + EG.esc(p.diagnostico) + '</pre>' : '') +
-      (nec.length ? '<h3>Trabajo necesario</h3>' + tabla(nec, false) : '') +
-      '<table class="tot"><tr><td>Neto</td><td class="n">' + EG.pesos(tot.neto) + '</td></tr><tr><td>IVA ' + EG.esc(iva) + ' %</td><td class="n">' + EG.pesos(tot.iva) + '</td></tr><tr class="g"><td>Total</td><td class="n">' + EG.pesos(tot.total) + '</td></tr></table>' +
-      (opc.length ? '<h3>Recomendado (opcional)</h3>' + (p.puede_responder ? '<p class="muted">Marca lo que quieres que incluyamos.</p>' : '') + tabla(opc, p.puede_responder) +
-        (p.estado === 'Autorizado' && p.totales && p.totales.aceptado
-          ? '<table class="tot"><tr><td>Neto autorizado</td><td class="n">' + EG.pesos(p.totales.aceptado.neto) + '</td></tr><tr><td>IVA ' + EG.esc(iva) + ' %</td><td class="n">' + EG.pesos(p.totales.aceptado.iva) + '</td></tr><tr class="g"><td>Total autorizado (con lo opcional incluido)</td><td class="n">' + EG.pesos(p.totales.aceptado.total) + '</td></tr></table>'
-          : '<table class="tot"><tr class="g"><td>Total con lo opcional elegido</td><td class="n" id="' + pre + '-totopc">' + EG.pesos(tot.total) + '</td></tr></table>') : '') +
+      (nec.length || gNec.length ? '<h3>Trabajo necesario</h3>' + (nec.length ? tabla(nec.map(function (x) { return fila(x, ''); }).join('')) : '') + gNec.map(function (g) { return grupoHtml(g, grupos.indexOf(g)); }).join('') : '') +
+      (opc.length || gOpc.length ? '<h3>Recomendado (opcional)</h3>' + (resp ? '<p class="muted">Marca lo que quieres que incluyamos.</p>' : '') + (opc.length ? tabla(opc.map(function (x) { return fila(x, chk(x)); }).join('')) : '') + gOpc.map(function (g) { return grupoHtml(g, grupos.indexOf(g)); }).join('') : '') +
+      totalHtml +
       (p.condiciones ? '<h3>Condiciones</h3><pre>' + EG.esc(p.condiciones) + '</pre>' : '') +
       EG.cobroHtml(p.cobro) +
       '<p class="noprint"><button type="button" class="btn ghost" data-imprimir>Imprimir o guardar PDF</button></p>';
-    if (p.puede_responder) {
+    if (resp) {
       h += '<form class="responder noprint" id="' + pre + '-form"><h3>Tu respuesta</h3>' +
         '<label class="op"><input type="radio" name="' + pre + '-r" value="Autorizo"> Autorizo el trabajo</label>' +
         '<label class="op"><input type="radio" name="' + pre + '-r" value="No autorizo"> No autorizo</label>' +
@@ -91,23 +111,32 @@
     return h + '</article>';
   };
   EG.activarPresupuesto = function (raiz, p, k, idx, extra) {
-    var pre = 'ps' + idx, tot = ((p.totales || {}).necesario || {}).total || 0, iva = p.iva_pct || 19;
+    var pre = 'ps' + idx, iva = p.iva_pct || 19;
     var imp = raiz.querySelector('#' + pre + ' [data-imprimir]'); if (imp) imp.addEventListener('click', function () { w.print(); });
-    var chks = raiz.querySelectorAll('.' + pre + '-opc');
-    var recalcular = function () {
-      var extraNeto = 0; Array.prototype.forEach.call(chks, function (c) { if (c.checked) extraNeto += Number(c.getAttribute('data-t')) || 0; });
-      var neto = (((p.totales || {}).necesario || {}).neto || 0) + extraNeto;
-      var el = raiz.querySelector('#' + pre + '-totopc'); if (el) el.textContent = EG.pesos(neto + Math.round(neto * iva / 100));
+    var sels = raiz.querySelectorAll('.' + pre + '-sel');
+    var fijo = (p.items || []).filter(function (x) { return !x.opcional && !x.alternativa; }).reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
+    var gruposNec = {}; (p.items || []).forEach(function (x) { if (x.alternativa && !x.opcional) gruposNec[String(x.alternativa).toLowerCase()] = x.alternativa; });
+    var elegidos = function () { var l = []; Array.prototype.forEach.call(sels, function (c) { if (c.checked && c.value) l.push(c.value); }); return l; };
+    var faltan = function () {
+      var ids = elegidos(), ok = {};
+      (p.items || []).forEach(function (x) { if (x.alternativa && ids.indexOf(x.id) >= 0) ok[String(x.alternativa).toLowerCase()] = true; });
+      return Object.keys(gruposNec).filter(function (g) { return !ok[g]; }).map(function (g) { return gruposNec[g]; });
     };
-    Array.prototype.forEach.call(chks, function (c) { c.addEventListener('change', recalcular); });
+    var recalcular = function () {
+      var neto = fijo; Array.prototype.forEach.call(sels, function (c) { if (c.checked) neto += Number(c.getAttribute('data-t')) || 0; });
+      var el = raiz.querySelector('#' + pre + '-tot'); if (el) el.textContent = EG.pesos(neto + Math.round(neto * iva / 100));
+      var fl = raiz.querySelector('#' + pre + '-falta'), f = faltan(); if (fl) fl.textContent = f.length ? 'Falta elegir: ' + f.join(', ') + '.' : '';
+    };
+    Array.prototype.forEach.call(sels, function (c) { c.addEventListener('change', recalcular); });
+    recalcular();
     var f = raiz.querySelector('#' + pre + '-form'); if (!f) return;
     var clave = EG.clave();
     f.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var r = (f.querySelector('input[name="' + pre + '-r"]:checked') || {}).value, msg = f.querySelector('.msg'), btn = f.querySelector('button[type=submit]');
       if (!r) { msg.textContent = 'Elige una opción.'; return; }
-      var ops = []; Array.prototype.forEach.call(chks, function (c) { if (c.checked) ops.push(c.value); });
-      var body = { accion: 'responder', k: k, revision: p.revision, respuesta: r, opcionales: r === 'Autorizo' ? ops : [], nombre: f.nombre.value.trim(), mensaje: f.mensaje.value.trim(), clave: clave };
+      if (r === 'Autorizo' && faltan().length) { msg.textContent = 'Para autorizar, elige una opción en: ' + faltan().join(', ') + '.'; return; }
+      var body = { accion: 'responder', k: k, revision: p.revision, respuesta: r, opcionales: r === 'Autorizo' ? elegidos() : [], nombre: f.nombre.value.trim(), mensaje: f.mensaje.value.trim(), clave: clave };
       if (extra) Object.assign(body, extra);
       btn.disabled = true; msg.textContent = 'Enviando…';
       EG.post(body).then(function (res) {
