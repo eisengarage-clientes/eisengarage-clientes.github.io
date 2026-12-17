@@ -245,7 +245,7 @@
       var uno = x.cobros.length === 1 && x.cobros[0].descripcion === x.descripcion;
       var ab = Number(x.abonado) || 0;
       return '<div class="card trab"><div class="meta">' + X(EG.fecha(x.fecha)) + (x.vehiculo ? ' · ' + X(x.vehiculo) : '') + '</div>' + (uno ? '' : '<div>' + X(x.descripcion) + '</div>') +
-        '<table class="items">' + x.cobros.map(function (k) { return fila(X(k.descripcion), P(k.monto)); }).join('') +
+        '<table class="items">' + x.cobros.map(function (k) { return fila(X(k.descripcion) + (k.nota ? '<br><i class="muted peq">' + X(k.nota) + '</i>' : ''), P(k.monto)); }).join('') +
         (x.cobros.length > 1 ? fila('Total', P(x.total), 'g') : '') +
         (!x.saldado && ab > 0 ? fila('Abonado', '−' + P(ab)) + fila('Por pagar', P(x.total - ab), 'g') : '') + '</table></div>';
     };
@@ -262,9 +262,9 @@
     var pg = c.pagos || [], aFavor = 0;
     var abono = function (x) {
       var sa = Number(x.sin_asignar) || 0; aFavor += sa > 0 ? sa : 0;
-      var est = sa > 0 ? fila('Queda a tu favor', P(sa), 'g') : '<tr class="g"><td>Cubierto justo</td><td class="n">✓</td></tr>';
+      var est = x.pendiente_cierre ? '<tr class="g"><td>Pendiente de cierre</td><td class="n">' + (sa > 0 ? P(sa) + ' a favor' : '') + '</td></tr>' : sa > 0 ? fila('Queda a tu favor', P(sa), 'g') : '<tr class="g"><td>Cubierto justo</td><td class="n">✓</td></tr>';
       return '<div class="card"><div class="meta">' + X(EG.fecha(x.fecha)) + (x.medio ? ' · ' + X(x.medio) : '') + '</div><table class="items">' + fila('<b>Abono</b>', '<b>' + P(x.monto) + '</b>') +
-        (x.cubre || []).map(function (k) { return fila('cubre: ' + X(k.descripcion), P(k.monto)); }).join('') + est + '</table></div>';
+        (x.cubre || []).map(function (k) { return fila('cubre: ' + X(k.descripcion) + (k.nota ? '<br><i class="muted peq">' + X(k.nota) + '</i>' : ''), P(k.monto)); }).join('') + est + '</table></div>';
     };
     var recientes = pg.filter(function (x) { return (Number(x.sin_asignar) || 0) > 0; }).concat(pg.filter(function (x) { return !((Number(x.sin_asignar) || 0) > 0); }).slice(0, abiertos.length ? 1 : 2));
     var resto = pg.filter(function (x) { return recientes.indexOf(x) < 0; });
