@@ -237,37 +237,66 @@
     });
   };
 
-  /* ── Estado de cuenta (A2) ── */
+  /* ── Estado de cuenta (A2) ── 1.36.1: pendiente de pago → abonos → total por pagar → por facturar → sin factura → ya pagado (plegado). */
   EG.cuentaHtml = function (c) {
-    var t = c.totales || {}, saldo = Number(t.saldo) || 0;
-    var h = '<div class="card"><p class="muted">Al ' + EG.esc(EG.fecha(c.al)) + (c.vence ? ' · disponible hasta el ' + EG.esc(EG.fecha(c.vence)) : '') + '. Montos con IVA incluido.</p>' +
-      '<table class="tot"><tr><td>Total trabajos</td><td class="n">' + EG.pesos(t.cobrado) + '</td></tr><tr><td>Pagado</td><td class="n">' + EG.pesos(t.pagado) + '</td></tr>' +
-      '<tr class="g"><td>' + (saldo > 0 ? 'Saldo por pagar' : saldo < 0 ? 'Saldo a tu favor' : 'Saldo') + '</td><td class="n">' + EG.pesos(Math.abs(saldo)) + '</td></tr></table></div>';
-    // 1.36: lo abierto arriba; lo ya pagado queda plegado en una línea (se abre para ver el detalle).
+    var t = c.totales || {}, saldo = Number(t.saldo) || 0, P = EG.pesos, X = EG.esc;
+    var fila = function (d, m, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + d + '</td><td class="n">' + m + '</td></tr>'; };
     var tarj = function (x) {
       var uno = x.cobros.length === 1 && x.cobros[0].descripcion === x.descripcion;
-      return '<div class="card trab"><div class="meta">' + EG.esc(EG.fecha(x.fecha)) + (x.vehiculo ? ' · ' + EG.esc(x.vehiculo) : '') + '</div>' + (uno ? '' : '<div>' + EG.esc(x.descripcion) + '</div>') +
-        '<table class="items">' + x.cobros.map(function (k) { return '<tr><td>' + EG.esc(k.descripcion) + '</td><td class="n">' + EG.pesos(k.monto) + '</td></tr>'; }).join('') + (x.cobros.length > 1 ? '<tr class="g"><td>Total</td><td class="n">' + EG.pesos(x.total) + '</td></tr>' : '') + '</table></div>';
+      var ab = Number(x.abonado) || 0;
+      return '<div class="card trab"><div class="meta">' + X(EG.fecha(x.fecha)) + (x.vehiculo ? ' · ' + X(x.vehiculo) : '') + '</div>' + (uno ? '' : '<div>' + X(x.descripcion) + '</div>') +
+        '<table class="items">' + x.cobros.map(function (k) { return fila(X(k.descripcion), P(k.monto)); }).join('') +
+        (x.cobros.length > 1 ? fila('Total', P(x.total), 'g') : '') +
+        (!x.saldado && ab > 0 ? fila('Abonado', '−' + P(ab)) + fila('Por pagar', P(x.total - ab), 'g') : '') + '</table></div>';
     };
     var ts = c.trabajos || [], abiertos = ts.filter(function (x) { return x.saldado !== true; }), pagados = ts.filter(function (x) { return x.saldado === true; });
-    if (abiertos.length) h += '<h3>' + (pagados.length ? 'Pendiente de pago' : 'Trabajos y compras') + '</h3>' + abiertos.map(tarj).join('');
-    if (pagados.length) {
-      var tp = pagados.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0), ult = pagados.reduce(function (m, x) { return x.fecha > m ? x.fecha : m; }, '');
-      h += '<details><summary><b>Ya pagado</b><span class="muted">' + pagados.length + ' trabajo(s) y compra(s) hasta el ' + EG.esc(EG.fecha(ult)) + ' · ' + EG.pesos(tp) + '</span></summary><div class="in">' + pagados.map(tarj).join('') + '</div></details>';
+    var h = '<p class="muted peq" style="margin:0 0 8px">Al ' + X(EG.fecha(c.al)) + (c.vence ? ' · disponible hasta el ' + X(EG.fecha(c.vence)) : '') + '. Montos con IVA incluido.</p>';
+    // 1. Pendiente de pago
+    var subt = 0;
+    if (abiertos.length) {
+      subt = abiertos.reduce(function (s, x) { return s + (Number(x.total) || 0) - (Number(x.abonado) || 0); }, 0);
+      h += '<h3>Pendiente de pago</h3>' + abiertos.map(tarj).join('');
+      if (abiertos.length > 1) h += '<div class="card"><table class="tot">' + fila('Subtotal pendiente', P(subt), 'g') + '</table></div>';
     }
+    // 2. Abonos: lo que cubrió cada pago y cómo quedó
+    var pg = c.pagos || [], aFavor = 0;
+    var abono = function (x) {
+      var sa = Number(x.sin_asignar) || 0; aFavor += sa > 0 ? sa : 0;
+      var est = sa > 0 ? fila('Queda a tu favor', P(sa), 'g') : '<tr class="g"><td>Cubierto justo</td><td class="n">✓</td></tr>';
+      return '<div class="card"><div class="meta">' + X(EG.fecha(x.fecha)) + (x.medio ? ' · ' + X(x.medio) : '') + '</div><table class="items">' + fila('<b>Abono</b>', '<b>' + P(x.monto) + '</b>') +
+        (x.cubre || []).map(function (k) { return fila('cubre: ' + X(k.descripcion), P(k.monto)); }).join('') + est + '</table></div>';
+    };
+    var recientes = pg.filter(function (x) { return (Number(x.sin_asignar) || 0) > 0; }).concat(pg.filter(function (x) { return !((Number(x.sin_asignar) || 0) > 0); }).slice(0, abiertos.length ? 1 : 2));
+    var resto = pg.filter(function (x) { return recientes.indexOf(x) < 0; });
+    if (pg.length) {
+      h += '<h3>Abonos</h3>' + recientes.map(abono).join('');
+      if (resto.length) h += '<details><summary><span class="muted">' + resto.length + ' abono(s) anteriores</span></summary><div class="in">' + resto.map(abono).join('') + '</div></details>';
+    }
+    // 3. Total por pagar
+    h += '<div class="card"><table class="tot">' + (abiertos.length && aFavor > 0 ? fila('Pendiente', P(subt)) + fila('A tu favor', '−' + P(aFavor)) : '') +
+      fila(saldo > 0 ? 'Total por pagar' : saldo < 0 ? 'Saldo a tu favor' : 'Cuenta al día', P(Math.abs(saldo)), 'g') + '</table></div>';
+    if (saldo > 0) h += '<div class="card">' + EG.cobroHtml(c.cobro) + '</div>';
+    // 4. Por facturar
     if ((c.por_facturar || []).length) {
       var tf = c.por_facturar.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0);
-      h += '<h3>Pendiente de facturar</h3><div class="card"><p class="muted peq" style="margin-top:0">Compras y trabajos que se facturarán más adelante (ya pueden estar pagados).</p><table class="items">' + c.por_facturar.map(function (x) { return '<tr><td>' + EG.esc(x.descripcion) + '</td><td class="n">' + EG.pesos(x.monto) + '</td></tr>'; }).join('') + '<tr class="g"><td>Total</td><td class="n">' + EG.pesos(tf) + '</td></tr></table></div>';
+      h += '<h3>Por facturar</h3><div class="card"><p class="muted peq" style="margin-top:0">Se facturan más adelante (pueden estar ya pagados).</p><table class="items">' + c.por_facturar.map(function (x) { return fila(X(x.descripcion), P(x.monto)); }).join('') + fila('Total', P(tf), 'g') + '</table></div>';
     }
-    if ((c.pagos || []).length) {
-      var fila = function (x) { return '<tr><td>' + EG.esc(EG.fecha(x.fecha)) + (x.medio ? ' · ' + EG.esc(x.medio) : '') + '</td><td class="n">' + EG.pesos(x.monto) + '</td></tr>'; };
-      var rec = c.pagos.slice(0, 3), ant = c.pagos.slice(3);
-      h += '<h3>Pagos recibidos</h3><div class="card"><table class="items">' + rec.map(fila).join('') + '</table>' +
-        (ant.length ? '<details style="margin:8px 0 0"><summary><span class="muted">' + ant.length + ' pago(s) anteriores</span></summary><div class="in"><table class="items">' + ant.map(fila).join('') + '</table></div></details>' : '') + '</div>';
+    // 5. Sin factura
+    if ((c.sin_factura || []).length) {
+      h += '<h3>Sin factura</h3><div class="card"><p class="muted peq" style="margin-top:0">Compras por encargo: se rinden con el comprobante de compra.</p><table class="items">' + c.sin_factura.map(function (x) { return fila(X(x.descripcion) + (x.pagado ? ' <span class="muted">· pagado</span>' : ''), P(x.monto)); }).join('') + '</table></div>';
     }
-    if ((c.documentos || []).length) h += '<h3>Documentos emitidos</h3><div class="card"><table class="items">' + c.documentos.map(function (x) { return '<tr><td>' + EG.esc(x.tipo) + (x.folio ? ' N° ' + EG.esc(x.folio) : '') + (x.fecha ? ' · ' + EG.esc(EG.fecha(x.fecha)) : '') + '</td><td class="n">' + (x.total != null ? EG.pesos(x.total) : '') + '</td></tr>'; }).join('') + '</table></div>';
-    if (saldo > 0) h += '<div class="card">' + EG.cobroHtml(c.cobro) + '</div>';
+    if ((c.documentos || []).length) h += '<h3>Documentos emitidos</h3><div class="card"><table class="items">' + c.documentos.map(function (x) { return fila(X(x.tipo) + (x.folio ? ' N° ' + X(x.folio) : '') + (x.fecha ? ' · ' + X(EG.fecha(x.fecha)) : ''), x.total != null ? P(x.total) : ''); }).join('') + '</table></div>';
+    // 6. Ya pagado (plegado)
+    if (pagados.length) {
+      var tp = pagados.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0), ult = pagados.reduce(function (m, x) { return x.fecha > m ? x.fecha : m; }, '');
+      h += '<details><summary><b>Ya pagado</b><span class="muted">' + pagados.length + ' trabajo(s) y compra(s) hasta el ' + X(EG.fecha(ult)) + ' · ' + P(tp) + '</span></summary><div class="in">' + pagados.map(tarj).join('') + '</div></details>';
+    }
     return h;
+  };
+  /** 1.36.1: aviso corto de la cuenta para el menú del portal. */
+  EG.cuentaAviso = function (c) {
+    var s = Number((c && c.totales || {}).saldo) || 0;
+    return s > 0 ? { txt: EG.pesos(s) + ' por pagar', warn: true } : s < 0 ? { txt: EG.pesos(-s) + ' a tu favor' } : { txt: 'al día', ok: true };
   };
 
   w.EG = EG;
