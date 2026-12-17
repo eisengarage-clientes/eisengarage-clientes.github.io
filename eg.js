@@ -281,6 +281,10 @@
       var tf = c.por_facturar.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0);
       h += '<h3>Por facturar</h3><div class="card"><p class="muted peq" style="margin-top:0">Se facturan más adelante (pueden estar ya pagados).</p><table class="items">' + c.por_facturar.map(function (x) { return fila(X(x.descripcion), P(x.monto)); }).join('') + fila('Total', P(tf), 'g') + '</table></div>';
     }
+    // 4b (1.36.4). Facturación por evaluar
+    if ((c.por_evaluar || []).length) {
+      h += '<h3>Facturación por evaluar</h3><div class="card"><p class="muted peq" style="margin-top:0">Se definirá más adelante si se factura.</p><table class="items">' + c.por_evaluar.map(function (x) { return fila(X(x.descripcion) + (x.nota ? '<br><i class="muted peq">' + X(x.nota) + '</i>' : ''), P(x.monto)); }).join('') + '</table></div>';
+    }
     // 5. Sin factura
     if ((c.sin_factura || []).length) {
       h += '<h3>Sin factura</h3><div class="card"><p class="muted peq" style="margin-top:0">Compras por encargo: se rinden con el comprobante de compra.</p><table class="items">' + c.sin_factura.map(function (x) { return fila(X(x.descripcion) + (x.pagado ? ' <span class="muted">· pagado</span>' : ''), P(x.monto)); }).join('') + '</table></div>';
