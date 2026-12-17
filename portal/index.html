@@ -30,7 +30,7 @@
       h += '<div class="sec">Presupuestos' + (abiertos.length ? ' · ' + abiertos.length + ' por responder' : '') + '</div>';
       pss.forEach(function(p, i){
         var chip = p.puede_responder ? '<span class="chip warn">Por responder</span>' : p.estado === 'Autorizado' ? '<span class="chip ok">Autorizado</span>' : p.vencido ? '<span class="chip">Vencido</span>' : '<span class="chip">' + E(p.estado) + '</span>';
-        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + ' <span class="muted">' + EG.pesos(((p.totales || {}).necesario || {}).total) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, k, i) + '</div></details>';
+        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + ' <span class="muted">' + (((p.totales || {}).necesario || {}).desde ? 'desde ' : '') + EG.pesos(((p.totales || {}).necesario || {}).total) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, k, i) + '</div></details>';
       });
     }
     if (d.solicitar) {
@@ -40,7 +40,6 @@
         '<label class="f"><span>¿Qué necesitas? *</span><select name="tipo"><option value="">Elegir…</option><option>Mantención</option><option>Falla</option><option>Diagnóstico</option><option>Presupuesto</option><option>Otro</option></select></label>' +
         '<label class="f"><span>Cuéntanos *</span><textarea name="mensaje" maxlength="1000" rows="4" placeholder="Qué pasa, desde cuándo, km u horas, dónde está el equipo"></textarea></label>' +
         '<label class="f"><span>Quién lo pide (opcional)</span><input name="nombre" maxlength="80" autocomplete="name"></label>' +
-        '<label class="f"><span>Teléfono de contacto (opcional)</span><input name="telefono" maxlength="20" inputmode="tel" autocomplete="tel"></label>' +
         '<button class="btn go" type="submit">Enviar solicitud</button><div class="msg" role="status"></div></form>';
     }
     if (eqs.length) {
@@ -66,7 +65,7 @@
         if (f.mensaje.value.trim().length < 3) { msg.textContent = 'Cuéntanos qué necesitas.'; return; }
         if (!eqsSel.length && !f.vehiculo.value.trim()) { msg.textContent = 'Elige el vehículo o escribe cuál es.'; return; }
         btn.disabled = true; msg.textContent = 'Enviando…';
-        EG.post({ accion: 'solicitar', k: k, tipo: f.tipo.value, equipos: eqsSel, vehiculo: f.vehiculo.value.trim(), mensaje: f.mensaje.value.trim(), nombre: f.nombre.value.trim(), telefono: f.telefono.value.trim(), clave: clave }).then(function(res){
+        EG.post({ accion: 'solicitar', k: k, tipo: f.tipo.value, equipos: eqsSel, vehiculo: f.vehiculo.value.trim(), mensaje: f.mensaje.value.trim(), nombre: f.nombre.value.trim(), clave: clave }).then(function(res){
           if (res.ok) f.innerHTML = '<div class="aviso ok">¡Listo! Recibimos tu solicitud. Te contactaremos pronto.</div>';
           else { btn.disabled = false; msg.textContent = (res.error && res.error.message) || 'No se pudo enviar.'; }
         });
