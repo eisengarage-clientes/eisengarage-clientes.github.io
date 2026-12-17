@@ -137,7 +137,7 @@
       var extra = (rs.saldo_al ? Number(rs.saldo) || 0 : 0) + (Number(rs.fondo) || 0);
       totalHtml += '<h3>Resumen a transferir</h3><table class="tot" id="' + pre + '-res" data-extra="' + extra + '">' +
         '<tr><td>' + (resp ? 'Lo que elegiste en este presupuesto' : 'Este presupuesto') + '</td><td class="n" id="' + pre + '-res-sel">' + EG.pesos(selIni) + '</td></tr>' +
-        (rs.saldo_al ? '<tr><td>' + (Number(rs.saldo) < 0 ? 'Saldo a tu favor' : 'Saldo pendiente de cuentas anteriores') + ' (al ' + EG.fecha(rs.saldo_al) + ')</td><td class="n">' + (Number(rs.saldo) < 0 ? '−' + EG.pesos(-Number(rs.saldo)) : EG.pesos(rs.saldo)) + '</td></tr>' : '') +
+        (rs.saldo_al ? '<tr><td>' + (Number(rs.saldo) < 0 ? 'Saldo a tu favor' : EG.esc(rs.saldo_texto || 'Saldo pendiente de cuentas anteriores')) + ' (al ' + EG.fecha(rs.saldo_al) + ')</td><td class="n">' + (Number(rs.saldo) < 0 ? '−' + EG.pesos(-Number(rs.saldo)) : EG.pesos(rs.saldo)) + '</td></tr>' : '') +
         (rs.fondo ? '<tr><td>' + EG.esc(rs.fondo_texto) + '</td><td class="n">' + EG.pesos(rs.fondo) + '</td></tr>' : '') +
         '<tr class="g"><td>Total a transferir</td><td class="n" id="' + pre + '-res-tot">' + EG.pesos(Math.max(0, selIni + extra)) + '</td></tr></table>' +
         (rs.fondo ? '<p class="muted peq">El fondo no es un cobro: queda a tu favor y se descuenta a medida que se compran repuestos o se hacen trabajos, con su detalle en tu estado de cuenta.</p>' : '');
@@ -243,13 +243,28 @@
     var h = '<div class="card"><p class="muted">Al ' + EG.esc(EG.fecha(c.al)) + (c.vence ? ' · disponible hasta el ' + EG.esc(EG.fecha(c.vence)) : '') + '. Montos con IVA incluido.</p>' +
       '<table class="tot"><tr><td>Total trabajos</td><td class="n">' + EG.pesos(t.cobrado) + '</td></tr><tr><td>Pagado</td><td class="n">' + EG.pesos(t.pagado) + '</td></tr>' +
       '<tr class="g"><td>' + (saldo > 0 ? 'Saldo por pagar' : saldo < 0 ? 'Saldo a tu favor' : 'Saldo') + '</td><td class="n">' + EG.pesos(Math.abs(saldo)) + '</td></tr></table></div>';
-    if ((c.trabajos || []).length) {
-      h += '<h3>Trabajos</h3>' + c.trabajos.map(function (x) {
-        return '<div class="card trab"><div class="meta">' + EG.esc(EG.fecha(x.fecha)) + (x.vehiculo ? ' · ' + EG.esc(x.vehiculo) : '') + '</div><div>' + EG.esc(x.descripcion) + '</div>' +
-          '<table class="items">' + x.cobros.map(function (k) { return '<tr><td>' + EG.esc(k.descripcion) + '</td><td class="n">' + EG.pesos(k.monto) + '</td></tr>'; }).join('') + '<tr class="g"><td>Total</td><td class="n">' + EG.pesos(x.total) + '</td></tr></table></div>';
-      }).join('');
+    // 1.36: lo abierto arriba; lo ya pagado queda plegado en una línea (se abre para ver el detalle).
+    var tarj = function (x) {
+      var uno = x.cobros.length === 1 && x.cobros[0].descripcion === x.descripcion;
+      return '<div class="card trab"><div class="meta">' + EG.esc(EG.fecha(x.fecha)) + (x.vehiculo ? ' · ' + EG.esc(x.vehiculo) : '') + '</div>' + (uno ? '' : '<div>' + EG.esc(x.descripcion) + '</div>') +
+        '<table class="items">' + x.cobros.map(function (k) { return '<tr><td>' + EG.esc(k.descripcion) + '</td><td class="n">' + EG.pesos(k.monto) + '</td></tr>'; }).join('') + (x.cobros.length > 1 ? '<tr class="g"><td>Total</td><td class="n">' + EG.pesos(x.total) + '</td></tr>' : '') + '</table></div>';
+    };
+    var ts = c.trabajos || [], abiertos = ts.filter(function (x) { return x.saldado !== true; }), pagados = ts.filter(function (x) { return x.saldado === true; });
+    if (abiertos.length) h += '<h3>' + (pagados.length ? 'Pendiente de pago' : 'Trabajos y compras') + '</h3>' + abiertos.map(tarj).join('');
+    if (pagados.length) {
+      var tp = pagados.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0), ult = pagados.reduce(function (m, x) { return x.fecha > m ? x.fecha : m; }, '');
+      h += '<details><summary><b>Ya pagado</b><span class="muted">' + pagados.length + ' trabajo(s) y compra(s) hasta el ' + EG.esc(EG.fecha(ult)) + ' · ' + EG.pesos(tp) + '</span></summary><div class="in">' + pagados.map(tarj).join('') + '</div></details>';
     }
-    if ((c.pagos || []).length) h += '<h3>Pagos recibidos</h3><div class="card"><table class="items">' + c.pagos.map(function (x) { return '<tr><td>' + EG.esc(EG.fecha(x.fecha)) + (x.medio ? ' · ' + EG.esc(x.medio) : '') + '</td><td class="n">' + EG.pesos(x.monto) + '</td></tr>'; }).join('') + '</table></div>';
+    if ((c.por_facturar || []).length) {
+      var tf = c.por_facturar.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0);
+      h += '<h3>Pendiente de facturar</h3><div class="card"><p class="muted peq" style="margin-top:0">Compras y trabajos que se facturarán más adelante (ya pueden estar pagados).</p><table class="items">' + c.por_facturar.map(function (x) { return '<tr><td>' + EG.esc(x.descripcion) + '</td><td class="n">' + EG.pesos(x.monto) + '</td></tr>'; }).join('') + '<tr class="g"><td>Total</td><td class="n">' + EG.pesos(tf) + '</td></tr></table></div>';
+    }
+    if ((c.pagos || []).length) {
+      var fila = function (x) { return '<tr><td>' + EG.esc(EG.fecha(x.fecha)) + (x.medio ? ' · ' + EG.esc(x.medio) : '') + '</td><td class="n">' + EG.pesos(x.monto) + '</td></tr>'; };
+      var rec = c.pagos.slice(0, 3), ant = c.pagos.slice(3);
+      h += '<h3>Pagos recibidos</h3><div class="card"><table class="items">' + rec.map(fila).join('') + '</table>' +
+        (ant.length ? '<details style="margin:8px 0 0"><summary><span class="muted">' + ant.length + ' pago(s) anteriores</span></summary><div class="in"><table class="items">' + ant.map(fila).join('') + '</table></div></details>' : '') + '</div>';
+    }
     if ((c.documentos || []).length) h += '<h3>Documentos emitidos</h3><div class="card"><table class="items">' + c.documentos.map(function (x) { return '<tr><td>' + EG.esc(x.tipo) + (x.folio ? ' N° ' + EG.esc(x.folio) : '') + (x.fecha ? ' · ' + EG.esc(EG.fecha(x.fecha)) : '') + '</td><td class="n">' + (x.total != null ? EG.pesos(x.total) : '') + '</td></tr>'; }).join('') + '</table></div>';
     if (saldo > 0) h += '<div class="card">' + EG.cobroHtml(c.cobro) + '</div>';
     return h;
