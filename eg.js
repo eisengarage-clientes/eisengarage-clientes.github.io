@@ -278,8 +278,11 @@
     if (saldo > 0) h += '<div class="card">' + EG.cobroHtml(c.cobro) + '</div>';
     // 4. Por facturar
     if ((c.por_facturar || []).length) {
+      // 1.37: desglose de la factura (los montos de cada línea ya incluyen IVA).
       var tf = c.por_facturar.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0);
-      h += '<h3>Por facturar</h3><div class="card"><p class="muted peq" style="margin-top:0">Se facturan más adelante (pueden estar ya pagados).</p><table class="items">' + c.por_facturar.map(function (x) { return fila(X(x.descripcion), P(x.monto)); }).join('') + fila('Total', P(tf), 'g') + '</table></div>';
+      var ivf = Number(c.iva_pct) >= 0 && c.iva_pct !== '' && c.iva_pct != null ? Number(c.iva_pct) : 19, nf = Math.round(tf / (1 + ivf / 100));
+      h += '<h3>Por facturar</h3><div class="card"><p class="muted peq" style="margin-top:0">Se facturan más adelante (pueden estar ya pagados). Valores con IVA incluido.</p><table class="items">' + c.por_facturar.map(function (x) { return fila(X(x.descripcion), P(x.monto)); }).join('') + '</table>' +
+        '<table class="tot">' + fila('Neto', P(nf)) + fila('IVA ' + ivf + ' %', P(tf - nf)) + fila('Total factura', P(tf), 'g') + '</table></div>';
     }
     // 4b (1.36.4). Facturación por evaluar
     if ((c.por_evaluar || []).length) {
