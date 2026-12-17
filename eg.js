@@ -77,6 +77,50 @@
       if (resp && g.opcional) filas += '<tr><td colspan="4"><label class="opc"><input type="radio" class="' + pre + '-sel" name="' + nombre + '" value="" data-t="0" checked> Ninguna</label></td></tr>';
       return '<h4>' + EG.esc(g.nombre) + (resp ? ' <span class="muted">· elige una' + (g.opcional ? ' (o ninguna)' : '') + '</span>' : '') + '</h4>' + tabla(filas);
     };
+    // 1.34: etapas. Si algún ítem trae etapa, el presupuesto se muestra por secciones con su subtotal; lo elegible parte marcado
+    // (opcionales con casilla, en grupos la primera opción) y una casilla por etapa marca o desmarca todo lo elegible de esa etapa.
+    var conEtapas = items.some(function (x) { return !!x.etapa; });
+    var etapasHtml = '';
+    if (conEtapas) {
+      var secs = [], sIdx = {};
+      items.forEach(function (x) {
+        var n = x.etapa ? String(x.etapa) : 'Otros', key = n.toLowerCase();
+        if (sIdx[key] === undefined) { sIdx[key] = secs.length; secs.push({ nombre: n, items: [] }); }
+        secs[sIdx[key]].items.push(x);
+      });
+      var gHecho = {}, acep = items.some(function (x) { return x.aceptado !== undefined; });
+      var incluido = function (x, g) {
+        if (!x.opcional && !x.alternativa) return true;
+        if (acep) return x.aceptado === true;
+        if (x.alternativa) return g && g.items[0] === x;
+        return true;
+      };
+      etapasHtml = secs.map(function (s, si) {
+        var filas = '', fijoS = 0, totS = 0, elegibles = 0;
+        s.items.forEach(function (x) {
+          var gk = x.alternativa ? String(x.alternativa).toLowerCase() : null, g = gk ? grupos[gIdx[gk]] : null;
+          if (g) {
+            if (gHecho[gk]) return; gHecho[gk] = true;
+            var nombre = pre + '-g' + gIdx[gk];
+            g.items.forEach(function (y, yi) {
+              if (incluido(y, g)) totS += Number(y.total) || 0;
+              filas += fila(y, resp ? '<input type="radio" class="' + pre + '-sel" name="' + nombre + '" value="' + EG.esc(y.id) + '" data-t="' + Number(y.total) + '" data-e="' + si + '"' + (yi === 0 ? ' checked' : '') + '>' : '');
+            });
+            if (resp && g.opcional) filas += '<tr><td colspan="4"><label class="opc"><input type="radio" class="' + pre + '-sel" name="' + nombre + '" value="" data-t="0" data-e="' + si + '"> Ninguna</label></td></tr>';
+            elegibles++;
+            return;
+          }
+          if (!x.opcional) { fijoS += Number(x.total) || 0; totS += Number(x.total) || 0; filas += fila(x, ''); return; }
+          if (incluido(x)) totS += Number(x.total) || 0;
+          elegibles++;
+          filas += fila(x, resp ? '<input type="checkbox" class="' + pre + '-sel" value="' + EG.esc(x.id) + '" data-t="' + Number(x.total) + '" data-e="' + si + '" checked>' : '');
+        });
+        var cab = resp && elegibles ? '<label class="opc etapa"><input type="checkbox" class="' + pre + '-et" data-e="' + si + '" checked> ' + EG.esc(s.nombre) + '</label>' : EG.esc(s.nombre);
+        return '<section class="etapa"><h3>' + cab + '</h3>' + tabla(filas) +
+          '<table class="tot"><tr><td>Subtotal ' + EG.esc(s.nombre) + '</td><td class="n" id="' + pre + '-st' + si + '" data-fijo="' + fijoS + '">' + EG.pesos(ci(totS)) + '</td></tr></table></section>';
+      }).join('');
+      if (resp) etapasHtml = '<p class="muted">Todo parte marcado. Desmarca una etapa completa o los ítems que no quieras; el total se actualiza solo.</p>' + etapasHtml;
+    }
     var fijoNeto = nec.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
     var banner = p.estado === 'Autorizado' ? '<div class="aviso ok">Presupuesto autorizado' + (p.cerrado ? ' el ' + EG.esc(EG.fecha(p.cerrado)) : '') + '.</div>'
       : p.estado === 'Rechazado' ? '<div class="aviso">Presupuesto no autorizado' + (p.cerrado ? ' (' + EG.esc(EG.fecha(p.cerrado)) + ')' : '') + '.</div>'
@@ -84,6 +128,7 @@
     var totalHtml;
     if (p.estado === 'Autorizado' && p.totales && p.totales.aceptado) totalHtml = '<table class="tot"><tr class="g"><td>Total autorizado</td><td class="n">' + EG.pesos(p.totales.aceptado.total) + '</td></tr></table>';
     else if (resp) totalHtml = '<table class="tot"><tr class="g"><td>Total a pagar</td><td class="n" id="' + pre + '-tot">' + EG.pesos(ci(fijoNeto)) + '</td></tr></table><p class="muted peq" id="' + pre + '-falta"></p>';
+    else if (conEtapas && p.totales && p.totales.todo) totalHtml = '<table class="tot"><tr class="g"><td>Total (todo lo cotizado)</td><td class="n">' + EG.pesos(p.totales.todo.total) + '</td></tr></table>';
     else { var tn = (p.totales || {}).necesario || {}; totalHtml = '<table class="tot"><tr class="g"><td>Total' + (tn.desde ? ' desde' : '') + '</td><td class="n">' + EG.pesos(tn.total) + '</td></tr></table>'; }
     var h = '<article class="card presupuesto" id="' + pre + '">' + banner +
       '<div class="emisor"><b>' + EG.esc(t.razon_social || 'Eisen Garage SpA') + '</b><span>RUT ' + EG.esc(t.rut || '') + ' · ' + EG.esc(t.direccion || '') + ' · ' + EG.esc(t.correo || '') + '</span></div>' +
@@ -91,8 +136,8 @@
       '<p class="muted">Emitido el ' + EG.esc(EG.fecha(p.fecha)) + (p.vence ? ' · válido hasta el ' + EG.esc(EG.fecha(p.vence)) : '') + (p.revision > 1 ? ' · versión ' + EG.esc(p.revision) : '') + ' · valores con IVA incluido</p>' +
       '<dl class="kv">' + (p.cliente && p.cliente.nombre ? '<dt>Cliente</dt><dd>' + EG.esc(p.cliente.nombre) + '</dd>' : '') + (v ? '<dt>Vehículo</dt><dd>' + EG.esc(EG.vehiculo(v)) + (v.patente ? ' · ' + EG.esc(String(v.patente).toUpperCase()) : '') + '</dd>' : '') + '<dt>Trabajo</dt><dd>' + EG.esc(p.titulo) + '</dd></dl>' +
       (p.diagnostico ? '<h3>Diagnóstico y propuesta</h3><pre>' + EG.esc(p.diagnostico) + '</pre>' : '') +
-      (nec.length || gNec.length ? '<h3>Trabajo necesario</h3>' + (nec.length ? tabla(nec.map(function (x) { return fila(x, ''); }).join('')) : '') + gNec.map(function (g) { return grupoHtml(g, grupos.indexOf(g)); }).join('') : '') +
-      (opc.length || gOpc.length ? '<h3>Recomendado (opcional)</h3>' + (resp ? '<p class="muted">Marca lo que quieres que incluyamos.</p>' : '') + (opc.length ? tabla(opc.map(function (x) { return fila(x, chk(x)); }).join('')) : '') + gOpc.map(function (g) { return grupoHtml(g, grupos.indexOf(g)); }).join('') : '') +
+      (conEtapas ? etapasHtml : (nec.length || gNec.length ? '<h3>Trabajo necesario</h3>' + (nec.length ? tabla(nec.map(function (x) { return fila(x, ''); }).join('')) : '') + gNec.map(function (g) { return grupoHtml(g, grupos.indexOf(g)); }).join('') : '') +
+      (opc.length || gOpc.length ? '<h3>Recomendado (opcional)</h3>' + (resp ? '<p class="muted">Marca lo que quieres que incluyamos.</p>' : '') + (opc.length ? tabla(opc.map(function (x) { return fila(x, chk(x)); }).join('')) : '') + gOpc.map(function (g) { return grupoHtml(g, grupos.indexOf(g)); }).join('') : '')) +
       totalHtml +
       (p.condiciones ? '<h3>Condiciones</h3><pre>' + EG.esc(p.condiciones) + '</pre>' : '') +
       EG.cobroHtml(p.cobro) +
@@ -127,8 +172,39 @@
       var el = raiz.querySelector('#' + pre + '-tot'); if (el) el.textContent = EG.pesos(neto + Math.round(neto * iva / 100));
       var fl = raiz.querySelector('#' + pre + '-falta'), f = faltan(); if (fl) fl.textContent = f.length ? 'Falta elegir: ' + f.join(', ') + '.' : '';
     };
-    Array.prototype.forEach.call(sels, function (c) { c.addEventListener('change', recalcular); });
-    recalcular();
+    // 1.34: casilla por etapa y subtotales por etapa.
+    var ets = raiz.querySelectorAll('.' + pre + '-et');
+    var deEtapa = function (e) { return Array.prototype.filter.call(sels, function (c) { return c.getAttribute('data-e') === e; }); };
+    var etapas = function () {
+      Array.prototype.forEach.call(ets, function (et) {
+        var e = et.getAttribute('data-e'), cs = deEtapa(e), n = 0, si = 0, nombres = {};
+        cs.forEach(function (c) {
+          if (c.type === 'checkbox') { n++; if (c.checked) si++; }
+          else if (!nombres[c.name]) { nombres[c.name] = true; n++; var sel = raiz.querySelector('input[name="' + c.name + '"]:checked'); if (sel && sel.value) si++; }
+        });
+        et.checked = n > 0 && si === n; et.indeterminate = si > 0 && si < n;
+      });
+      Array.prototype.forEach.call(raiz.querySelectorAll('[id^="' + pre + '-st"]'), function (el) {
+        var e = el.id.slice((pre + '-st').length), neto = Number(el.getAttribute('data-fijo')) || 0;
+        deEtapa(e).forEach(function (c) { if (c.checked) neto += Number(c.getAttribute('data-t')) || 0; });
+        el.textContent = EG.pesos(neto + Math.round(neto * iva / 100));
+      });
+    };
+    Array.prototype.forEach.call(ets, function (et) {
+      et.addEventListener('change', function () {
+        var e = et.getAttribute('data-e'), vistos = {};
+        deEtapa(e).forEach(function (c) {
+          if (c.type === 'checkbox') { c.checked = et.checked; return; }
+          if (vistos[c.name]) return; vistos[c.name] = true;
+          var g = raiz.querySelectorAll('input[name="' + c.name + '"]'), ninguna = Array.prototype.filter.call(g, function (r) { return !r.value; })[0];
+          if (et.checked) { if (!raiz.querySelector('input[name="' + c.name + '"]:checked') || (ninguna && ninguna.checked)) g[0].checked = true; }
+          else if (ninguna) ninguna.checked = true;
+        });
+        recalcular(); etapas();
+      });
+    });
+    Array.prototype.forEach.call(sels, function (c) { c.addEventListener('change', function () { recalcular(); etapas(); }); });
+    recalcular(); etapas();
     var f = raiz.querySelector('#' + pre + '-form'); if (!f) return;
     var clave = EG.clave();
     f.addEventListener('submit', function (ev) {
