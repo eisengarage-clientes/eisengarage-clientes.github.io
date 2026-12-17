@@ -130,6 +130,18 @@
     else if (resp) totalHtml = '<table class="tot"><tr class="g"><td>Total a pagar</td><td class="n" id="' + pre + '-tot">' + EG.pesos(ci(fijoNeto)) + '</td></tr></table><p class="muted peq" id="' + pre + '-falta"></p>';
     else if (conEtapas && p.totales && p.totales.todo) totalHtml = '<table class="tot"><tr class="g"><td>Total (todo lo cotizado)</td><td class="n">' + EG.pesos(p.totales.todo.total) + '</td></tr></table>';
     else { var tn = (p.totales || {}).necesario || {}; totalHtml = '<table class="tot"><tr class="g"><td>Total' + (tn.desde ? ' desde' : '') + '</td><td class="n">' + EG.pesos(tn.total) + '</td></tr></table>'; }
+    // 1.35: resumen a transferir = lo elegido + saldo de cuentas anteriores (al publicar) + fondo (anticipo). Una sola transferencia.
+    var rs = p.resumen;
+    if (rs && (rs.fondo || rs.saldo_al)) {
+      var selIni = p.estado === 'Autorizado' && p.totales && p.totales.aceptado ? p.totales.aceptado.total : resp ? ci(fijoNeto) : (conEtapas && p.totales && p.totales.todo ? p.totales.todo.total : ((p.totales || {}).necesario || {}).total || 0);
+      var extra = (rs.saldo_al ? Number(rs.saldo) || 0 : 0) + (Number(rs.fondo) || 0);
+      totalHtml += '<h3>Resumen a transferir</h3><table class="tot" id="' + pre + '-res" data-extra="' + extra + '">' +
+        '<tr><td>' + (resp ? 'Lo que elegiste en este presupuesto' : 'Este presupuesto') + '</td><td class="n" id="' + pre + '-res-sel">' + EG.pesos(selIni) + '</td></tr>' +
+        (rs.saldo_al ? '<tr><td>' + (Number(rs.saldo) < 0 ? 'Saldo a tu favor' : 'Saldo pendiente de cuentas anteriores') + ' (al ' + EG.fecha(rs.saldo_al) + ')</td><td class="n">' + (Number(rs.saldo) < 0 ? '−' + EG.pesos(-Number(rs.saldo)) : EG.pesos(rs.saldo)) + '</td></tr>' : '') +
+        (rs.fondo ? '<tr><td>' + EG.esc(rs.fondo_texto) + '</td><td class="n">' + EG.pesos(rs.fondo) + '</td></tr>' : '') +
+        '<tr class="g"><td>Total a transferir</td><td class="n" id="' + pre + '-res-tot">' + EG.pesos(Math.max(0, selIni + extra)) + '</td></tr></table>' +
+        (rs.fondo ? '<p class="muted peq">El fondo no es un cobro: queda a tu favor y se descuenta a medida que se compran repuestos o se hacen trabajos, con su detalle en tu estado de cuenta.</p>' : '');
+    }
     var h = '<article class="card presupuesto" id="' + pre + '">' + banner +
       '<div class="emisor"><b>' + EG.esc(t.razon_social || 'Eisen Garage SpA') + '</b><span>RUT ' + EG.esc(t.rut || '') + ' · ' + EG.esc(t.direccion || '') + ' · ' + EG.esc(t.correo || '') + '</span></div>' +
       '<h2>Presupuesto ' + EG.esc(p.codigo) + '</h2>' +
@@ -170,6 +182,9 @@
     var recalcular = function () {
       var neto = fijo; Array.prototype.forEach.call(sels, function (c) { if (c.checked) neto += Number(c.getAttribute('data-t')) || 0; });
       var el = raiz.querySelector('#' + pre + '-tot'); if (el) el.textContent = EG.pesos(neto + Math.round(neto * iva / 100));
+      var res = raiz.querySelector('#' + pre + '-res');
+      if (res) { var sel = neto + Math.round(neto * iva / 100), ex = Number(res.getAttribute('data-extra')) || 0;
+        raiz.querySelector('#' + pre + '-res-sel').textContent = EG.pesos(sel); raiz.querySelector('#' + pre + '-res-tot').textContent = EG.pesos(Math.max(0, sel + ex)); }
       var fl = raiz.querySelector('#' + pre + '-falta'), f = faltan(); if (fl) fl.textContent = f.length ? 'Falta elegir: ' + f.join(', ') + '.' : '';
     };
     // 1.34: casilla por etapa y subtotales por etapa.
