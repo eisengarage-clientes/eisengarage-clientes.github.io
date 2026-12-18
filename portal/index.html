@@ -190,7 +190,7 @@ details.menu>.in{padding:4px 10px 12px}
       var hp = h; h = '';
       pss.forEach(function(p, i){
         var chip = p.puede_responder ? '<span class="chip warn">Por responder</span>' : p.estado === 'Autorizado' ? '<span class="chip ok">Autorizado</span>' : p.vencido ? '<span class="chip">Vencido</span>' : '<span class="chip">' + E(p.estado) + '</span>';
-        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + ' <span class="muted">' + ((p.totales || {}).todo ? EG.pesos(p.totales.todo.total) : (((p.totales || {}).necesario || {}).desde ? 'desde ' : '') + EG.pesos(((p.totales || {}).necesario || {}).total)) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, kk, i) + '</div></details>';
+        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + ' <span class="muted">' + (p.estado === 'Autorizado' && (p.totales || {}).aceptado ? EG.pesos(p.totales.aceptado.total) : (p.totales || {}).todo ? EG.pesos(p.totales.todo.total) : (((p.totales || {}).necesario || {}).desde ? 'desde ' : '') + EG.pesos(((p.totales || {}).necesario || {}).total)) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, kk, i) + '</div></details>';
       });
       var autorizados = pss.filter(function(p){ return p.estado === 'Autorizado'; }).length;
       h = hp + menu('Presupuestos', abiertos.length ? { txt: abiertos.length + ' por autorizar', warn: true } : autorizados ? { txt: autorizados + ' autorizado' + (autorizados > 1 ? 's' : ''), ok: true } : { txt: pss.length + '' }, h);
