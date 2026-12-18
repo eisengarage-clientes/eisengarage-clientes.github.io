@@ -6,7 +6,7 @@
   var EG = {};
   /* 1.40: id de cliente OAuth para "Entrar con Google" (el mismo de GOOGLE_CLIENT_ID en el script público; no es secreto).
    * Vacío = las páginas funcionan como antes, solo con el código del enlace. */
-  EG.GOOGLE = '';
+  EG.GOOGLE = '293583515618-cra24009oc24i5eav7l6bd2p6d1k76jk.apps.googleusercontent.com';
   EG.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   EG.fecha = function (iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? (+m[3]) + ' ' + MESES[+m[2] - 1] + ' ' + m[1] : ''; };
   EG.pesos = function (n) { return n == null || n === '' ? '' : '$' + Math.round(Number(n)).toLocaleString('es-CL'); };
