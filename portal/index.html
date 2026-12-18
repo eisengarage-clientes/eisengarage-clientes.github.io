@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Mi portal · Eisen Garage</title>
 <link rel="stylesheet" href="../eg.css">
 <style>
@@ -16,32 +16,181 @@ details.menu>summary .av{font-size:14px;font-weight:600;border-radius:999px;padd
 details.menu>summary .av.warn{background:#FFF6DD;border:1px solid #E9C46A}
 details.menu>summary .av.ok{background:#E7F5EC;border:1px solid #8CCB9F}
 details.menu>.in{padding:4px 10px 12px}
+/* 1.40: entrar con Google y Mi cuenta */
+#gbtn{display:flex;justify-content:center;min-height:44px;margin:14px 0 6px}
+.persona{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--concreto,#eee)}
+.persona:last-child{border-bottom:0}
+.btn.chico{padding:6px 12px;font-size:14px}
 </style>
 </head>
 <body>
 <header><div class="in"><b>EISEN GARAGE</b><span>Portal del cliente</span></div></header>
 <main id="main"><div class="card estado">Cargando…</div></main>
 <footer>
-  <p><b>Tus datos.</b> Este portal lo publica Eisen Garage SpA (RUT 78.417.312-7, Gulutren 022, Peumo) solo para ti: no lo reenvíes. Se guarda en servicios de Google (EE.UU.). Para corregir o retirar algo, escribe a <a href="mailto:eisengarage@gmail.com">eisengarage@gmail.com</a>. <a href="../privacidad/">Política de privacidad</a>.</p>
-  <p>Guarda este enlace: siempre muestra lo último que publicamos.</p>
+  <p><b>Tus datos.</b> Eisen Garage SpA (RUT 78.417.312-7, Gulutren 022, Peumo) guarda solo tu nombre, tus vehículos y sus trabajos. Lo ves tú y quien tú autorices; cada acceso se revisa a mano. El historial se conserva para ti; tras 2 años sin movimiento el acceso queda inactivo y puedes reactivarlo. Para ver, corregir o borrar tus datos: <a href="mailto:eisengarage@gmail.com">eisengarage@gmail.com</a>. <a href="../privacidad/#resumen">Resumen</a> · <a href="../privacidad/#completa">Política completa</a>.</p>
+  <p id="pieEnlace">Guarda este enlace: siempre muestra lo último que publicamos.</p>
 </footer>
 <script src="../eg.js"></script>
 <script>
 (function(){
   var main = document.getElementById('main'), k = EG.codigo(), E = EG.esc;
-  if (!k) { EG.estado(main, 'Este enlace está incompleto. Ábrelo tal como te llegó o pide uno nuevo a Eisen Garage.'); return; }
-  EG.post({ accion: 'portal', k: k }).then(function(r){
-    if (!r.ok) { EG.estado(main, E(r.error && r.error.message || 'Este enlace no está disponible.')); return; }
-    var d = r.data, eqs = d.equipos || [], hist = d.historiales || {}, pss = d.presupuestos || [];
-    var h = '<div class="card"><h1>Hola' + (d.cliente && d.cliente.nombre ? ', ' + E(d.cliente.nombre) : '') + '</h1><p class="muted" style="margin:4px 0 0">Aquí ves tus vehículos, presupuestos' + (d.cuenta ? ', tu estado de cuenta' : '') + (d.solicitar ? ' y puedes pedirnos un trabajo' : '') + '.' + (d.actualizado ? ' Actualizado el ' + E(EG.fecha(d.actualizado)) + '.' : '') + '</p></div>';
-    // 1.36.1: cada sección es un menú desplegable con un aviso al lado.
-    var menu = function (titulo, av, cuerpo) { return '<details class="menu"><summary><b>' + titulo + '</b>' + (av && av.txt ? ' <span class="av' + (av.warn ? ' warn' : av.ok ? ' ok' : '') + '">' + E(av.txt) + '</span>' : '') + '</summary><div class="in">' + cuerpo + '</div></details>'; };
+  var REVISION = 'Las autorizaciones se revisan manualmente una vez al día, en horario laboral.';
+  var YO = null; // 1.40: respuesta de "entrar" (correo, avisos, clientes)
+  var menu = function (titulo, av, cuerpo, abierto) { return '<details class="menu"' + (abierto ? ' open' : '') + '><summary><b>' + titulo + '</b>' + (av && av.txt ? ' <span class="av' + (av.warn ? ' warn' : av.ok ? ' ok' : '') + '">' + E(av.txt) + '</span>' : '') + '</summary><div class="in">' + cuerpo + '</div></details>'; };
+
+  /* ── Sin acceso con Google (como antes): todo con el código del enlace ── */
+  if (!EG.GOOGLE) {
+    if (!k) { EG.estado(main, 'Este enlace está incompleto. Ábrelo tal como te llegó o pide uno nuevo a Eisen Garage.'); return; }
+    EG.post({ accion: 'portal', k: k }).then(function(r){
+      if (!r.ok) { EG.estado(main, E(r.error && r.error.message || 'Este enlace no está disponible.')); return; }
+      pintar(r.data, { k: k }, k);
+    });
+    return;
+  }
+
+  /* ── 1.40: entrar con Google ── */
+  document.getElementById('pieEnlace').textContent = 'Entras con tu cuenta de Google: solo tú y las personas que autorices ven este portal.';
+  var quitarCodigo = function () { if (k && history.replaceState) { try { history.replaceState(null, '', location.pathname); } catch (e) {} } };
+  function pantallaEntrar(msg) {
+    main.innerHTML = '<div class="card"><h1>Tu portal en Eisen Garage</h1>' + (msg ? '<div class="aviso">' + E(msg) + '</div>' : '') +
+      '<p>Entra con tu cuenta de Google para ver tus vehículos, presupuestos y estado de cuenta.</p><div id="gbtn"></div>' +
+      '<p class="muted peq">Solo verás lo que Eisen Garage autorizó para tu cuenta. Usamos tu correo solo para reconocerte. <a href="../privacidad/">Privacidad</a>.</p></div>';
+    EG.googleBoton(document.getElementById('gbtn'), function(){ entrar(); });
+  }
+  var entrar = function () {
+    EG.estado(main, 'Entrando…');
+    EG.post({ accion: 'entrar', k: k || undefined }).then(function(r){
+      if (!r.ok) { if (!sesionVencida(r)) EG.estado(main, E(r.error && r.error.message || 'No se pudo entrar.')); return; }
+      YO = r.data; var d = r.data, dest = d.destino;
+      if (dest) {
+        if (dest.acceso && !dest.inactivo) { quitarCodigo(); abrir(dest.cliente); return; }
+        if (dest.inactivo) { quitarCodigo(); pantallaInactivo(dest.cliente); return; }
+        pantallaPedir(dest); return;
+      }
+      quitarCodigo();
+      var cs = (d.clientes || []).filter(function(c){ return c.portal; });
+      if (cs.length === 1) { if (cs[0].inactivo) pantallaInactivo(cs[0].id, d.aviso); else abrir(cs[0].id, d.aviso); return; }
+      if (cs.length > 1) { elegir(cs, d.aviso); return; }
+      main.innerHTML = '<div class="card">' + (d.aviso ? '<div class="aviso">' + E(d.aviso) + '</div>' : '') + '<h1>Sin portales todavía</h1><p>Tu cuenta (' + E(d.correo) + ') aún no tiene acceso a ningún portal.</p><p class="muted">Si Eisen Garage te envió un enlace, ábrelo desde ese mensaje. ' + E(REVISION) + '</p></div>' + cuentaHtml(null);
+      activarCuenta(null);
+    });
+  };
+  var elegir = function (cs, aviso) {
+    main.innerHTML = '<div class="card">' + (aviso ? '<div class="aviso">' + E(aviso) + '</div>' : '') + '<h1>¿Qué portal quieres ver?</h1>' + cs.map(function(c){
+      return '<button class="btn" type="button" data-c="' + E(c.id) + '" data-i="' + (c.inactivo ? 1 : 0) + '" style="width:100%;margin:6px 0">' + E(c.nombre || 'Portal') + (c.rol === 'Titular' ? ' · titular' : '') + (c.inactivo ? ' · inactivo' : '') + '</button>';
+    }).join('') + '</div>' + cuentaHtml(null);
+    Array.prototype.forEach.call(main.querySelectorAll('[data-c]'), function(b){ b.addEventListener('click', function(){ if (b.getAttribute('data-i') === '1') pantallaInactivo(b.getAttribute('data-c')); else abrir(b.getAttribute('data-c')); }); });
+    activarCuenta(null);
+  };
+  var pantallaPedir = function (dest) {
+    if (dest.pedido) { EG.estado(main, '<b>Ya pediste acceso.</b><br>' + E(REVISION) + ' Te avisaremos por WhatsApp.'); return; }
+    main.innerHTML = '<form class="card" id="pedir"><h1>Pedir acceso</h1><p>Tu cuenta (' + E(YO.correo) + ') todavía no tiene acceso a este portal.</p>' +
+      '<label class="f"><span>Tu nombre *</span><input name="nombre" maxlength="80" autocomplete="name"></label>' +
+      '<label class="f"><span>Mensaje (opcional)</span><textarea name="mensaje" maxlength="500" rows="3" placeholder="Ej. soy el encargado de los vehículos"></textarea></label>' +
+      '<button class="btn go" type="submit">Solicitar acceso</button><p class="muted peq">' + E(REVISION) + '</p><div class="msg" role="status"></div></form>';
+    var f = document.getElementById('pedir'), clave = EG.clave();
+    f.addEventListener('submit', function(ev){
+      ev.preventDefault(); var msg = f.querySelector('.msg'), btn = f.querySelector('button');
+      if (f.elements.nombre.value.trim().length < 2) { msg.textContent = 'Escribe tu nombre.'; return; }
+      btn.disabled = true; msg.textContent = 'Enviando…';
+      EG.post({ accion: 'pedir_acceso', k: k, nombre: f.elements.nombre.value.trim(), mensaje: f.elements.mensaje.value.trim(), clave: clave }).then(function(res){
+        if (res.ok) { quitarCodigo(); EG.estado(main, '<b>¡Listo! Recibimos tu solicitud.</b><br>' + E(REVISION) + ' Cuando esté aprobada, entra de nuevo a esta página.'); }
+        else if (!sesionVencida(res)) { btn.disabled = false; msg.textContent = (res.error && res.error.message) || 'No se pudo enviar.'; }
+      });
+    });
+  };
+  var pantallaInactivo = function (cliente, aviso) {
+    main.innerHTML = '<div class="card">' + (aviso ? '<div class="aviso">' + E(aviso) + '</div>' : '') + '<h1>Acceso inactivo</h1><p>Tu acceso a este portal está inactivo porque pasaron más de 2 años sin movimiento. Tu historial sigue guardado.</p>' +
+      '<button class="btn go" type="button" id="react">Solicitar reactivación</button><p class="muted peq">' + E(REVISION) + '</p><div class="msg" role="status"></div></div>';
+    var b = document.getElementById('react'), clave = EG.clave();
+    b.addEventListener('click', function(){
+      b.disabled = true;
+      EG.post({ accion: 'pedir_acceso', cliente: cliente, clave: clave }).then(function(res){
+        if (res.ok) EG.estado(main, '<b>Solicitud enviada.</b><br>' + E(REVISION));
+        else if (!sesionVencida(res)) { b.disabled = false; main.querySelector('.msg').textContent = (res.error && res.error.message) || 'No se pudo enviar.'; }
+      });
+    });
+  };
+  var abrir = function (cliente, aviso) {
+    EG.estado(main, 'Cargando…');
+    EG.post({ accion: 'portal', cliente: cliente }).then(function(r){
+      if (!r.ok) {
+        if (sesionVencida(r)) return;
+        if (r.error && r.error.code === 'INACTIVO') { pantallaInactivo(cliente); return; }
+        EG.estado(main, E(r.error && r.error.message || 'No se pudo cargar.')); return;
+      }
+      pintar(r.data, { cliente: cliente }, '', aviso);
+    });
+  };
+
+  function sesionVencida(r) { if (EG.GOOGLE && r && r.error && r.error.code === 'SESION') { EG.salir(); pantallaEntrar(r.error.message); return true; } return false; }
+
+  /* ── Mi cuenta: correo, aviso por correo, personas con acceso (titular) y salir ── */
+  function cuentaHtml(d) {
+    if (!YO) return '';
+    var h = '<div class="card"><p style="margin-top:0">Entraste como <b>' + E(YO.correo) + '</b>' + (d && d.yo ? ' · ' + E(d.yo.rol === 'Titular' ? 'titular de la cuenta' : 'persona autorizada') : '') + '.</p>' +
+      '<label class="chk"><input type="checkbox" id="avisos"' + (YO.avisos ? ' checked' : '') + '> <b>Quiero recibir correos de Eisen Garage</b></label>' +
+      '<p class="muted peq" style="margin:4px 0 0">Te enviaremos el resumen de cada trabajo, tu estado de cuenta y avisos de compras y próximas mantenciones. Puedes desactivarlo cuando quieras. ' +
+      '<i>Si no lo marcas, tu correo solo se usa para reconocerte al entrar; nadie puede leerlo.</i></p><div class="msg" id="avisosMsg" role="status"></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' + ((YO.clientes || []).filter(function(c){ return c.portal; }).length > 1 ? '<button class="btn chico" type="button" id="cambiar">Cambiar de portal</button>' : '') + '<button class="btn chico" type="button" id="salir">Cerrar sesión</button></div></div>';
+    if (d && d.accesos) {
+      var a = d.accesos;
+      h += '<div class="card"><h3 style="margin-top:0">Personas con acceso</h3>' + a.personas.map(function(x){
+        return '<div class="persona"><span><b>' + E(x.nombre || 'Sin nombre') + '</b>' + (x.yo ? ' (tú)' : '') + '<br><span class="muted peq">' + E(x.rol === 'Titular' ? 'Titular' : 'Autorizada') + (x.pendiente ? ' · invitación sin usar' : x.desde ? ' · desde el ' + E(EG.fecha(x.desde)) : '') + '</span></span>' +
+          (!x.yo && x.rol !== 'Titular' ? '<button class="btn chico" type="button" data-quitar="' + E(x.id) + '" data-n="' + E(x.nombre) + '">Quitar</button>' : '') + '</div>';
+      }).join('') +
+      (a.por_aprobar.length ? '<p class="muted peq">Por aprobar: ' + a.por_aprobar.map(function(x){ return E(x.nombre); }).join(', ') + '. ' + E(REVISION) + '</p>' : '') +
+      '<form id="agregar" style="margin-top:10px"><b>Dar acceso a otra persona</b><label class="f"><span>Nombre *</span><input name="n" maxlength="80"></label>' +
+      '<label class="f"><span>Correo de su cuenta de Google *</span><input name="c" type="email" maxlength="254" autocomplete="off"></label>' +
+      '<button class="btn" type="submit">Pedir acceso para esta persona</button><p class="muted peq">Eisen Garage lo aprueba antes de que pueda entrar. ' + E(REVISION) + ' No guardamos su correo: solo sirve para reconocerla cuando entre.</p><div class="msg" role="status"></div></form></div>';
+    }
+    return h;
+  }
+  function activarCuenta(d) {
+    var av = document.getElementById('avisos');
+    if (av) av.addEventListener('change', function(){
+      var m = document.getElementById('avisosMsg'); av.disabled = true; m.textContent = 'Guardando…';
+      EG.post({ accion: 'preferencias', avisos: av.checked }).then(function(r){
+        av.disabled = false;
+        if (r.ok) { YO.avisos = r.data.avisos; m.textContent = r.data.avisos ? 'Listo: te enviaremos correos.' : 'Listo: no te enviaremos correos.'; }
+        else if (!sesionVencida(r)) { av.checked = !av.checked; m.textContent = (r.error && r.error.message) || 'No se pudo guardar.'; }
+      });
+    });
+    var sal = document.getElementById('salir'); if (sal) sal.addEventListener('click', function(){ EG.salir(); YO = null; pantallaEntrar('Cerraste la sesión.'); });
+    var cam = document.getElementById('cambiar'); if (cam) cam.addEventListener('click', function(){ elegir((YO.clientes || []).filter(function(c){ return c.portal; })); });
+    if (!d) return;
+    Array.prototype.forEach.call(main.querySelectorAll('[data-quitar]'), function(b){
+      b.addEventListener('click', function(){
+        if (!confirm('¿Quitar el acceso de ' + b.getAttribute('data-n') + '? Dejará de ver este portal al tiro.')) return;
+        b.disabled = true;
+        EG.post({ accion: 'quitar_persona', cliente: d.cliente_id, acceso_id: b.getAttribute('data-quitar') }).then(function(r){
+          if (r.ok) abrir(d.cliente_id); else if (!sesionVencida(r)) { b.disabled = false; alert((r.error && r.error.message) || 'No se pudo quitar.'); }
+        });
+      });
+    });
+    var f = document.getElementById('agregar');
+    if (f) { var clave = EG.clave(); f.addEventListener('submit', function(ev){
+      ev.preventDefault(); var msg = f.querySelector('.msg'), btn = f.querySelector('button');
+      if (f.elements.n.value.trim().length < 2) { msg.textContent = 'Escribe el nombre.'; return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.elements.c.value.trim())) { msg.textContent = 'Escribe un correo válido.'; return; }
+      btn.disabled = true; msg.textContent = 'Enviando…';
+      EG.post({ accion: 'agregar_persona', cliente: d.cliente_id, para_nombre: f.elements.n.value.trim(), para_correo: f.elements.c.value.trim(), clave: clave }).then(function(r){
+        if (r.ok) { f.innerHTML = '<div class="aviso ok">Listo. ' + E(REVISION) + ' Cuando esté aprobado, esa persona entra a esta misma página con su cuenta de Google.</div>'; }
+        else if (!sesionVencida(r)) { btn.disabled = false; msg.textContent = (r.error && r.error.message) || 'No se pudo enviar.'; }
+      });
+    }); }
+  }
+
+  /* ── Pinta el portal. ref = { k } (como antes) o { cliente } (con Google). ── */
+  function pintar(d, ref, kk, aviso) {
+    var eqs = d.equipos || [], hist = d.historiales || {}, pss = d.presupuestos || [];
+    var h = (aviso ? '<div class="card"><div class="aviso">' + E(aviso) + '</div></div>' : '') + '<div class="card"><h1>Hola' + (d.cliente && d.cliente.nombre ? ', ' + E(d.cliente.nombre) : '') + '</h1><p class="muted" style="margin:4px 0 0">Aquí ves tus vehículos, presupuestos' + (d.cuenta ? ', tu estado de cuenta' : '') + (d.solicitar ? ' y puedes pedirnos un trabajo' : '') + '.' + (d.actualizado ? ' Actualizado el ' + E(EG.fecha(d.actualizado)) + '.' : '') + '</p></div>';
     var abiertos = pss.filter(function(p){ return p.puede_responder; });
     if (pss.length) {
       var hp = h; h = '';
       pss.forEach(function(p, i){
         var chip = p.puede_responder ? '<span class="chip warn">Por responder</span>' : p.estado === 'Autorizado' ? '<span class="chip ok">Autorizado</span>' : p.vencido ? '<span class="chip">Vencido</span>' : '<span class="chip">' + E(p.estado) + '</span>';
-        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + ' <span class="muted">' + ((p.totales || {}).todo ? EG.pesos(p.totales.todo.total) : (((p.totales || {}).necesario || {}).desde ? 'desde ' : '') + EG.pesos(((p.totales || {}).necesario || {}).total)) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, k, i) + '</div></details>';
+        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + ' <span class="muted">' + ((p.totales || {}).todo ? EG.pesos(p.totales.todo.total) : (((p.totales || {}).necesario || {}).desde ? 'desde ' : '') + EG.pesos(((p.totales || {}).necesario || {}).total)) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, kk, i) + '</div></details>';
       });
       var autorizados = pss.filter(function(p){ return p.estado === 'Autorizado'; }).length;
       h = hp + menu('Presupuestos', abiertos.length ? { txt: abiertos.length + ' por autorizar', warn: true } : autorizados ? { txt: autorizados + ' autorizado' + (autorizados > 1 ? 's' : ''), ok: true } : { txt: pss.length + '' }, h);
@@ -66,8 +215,10 @@ details.menu>.in{padding:4px 10px 12px}
       h += menu('Mis vehículos', { txt: eqs.length + (eqs.length === 1 ? ' vehículo' : ' vehículos') }, hv);
     }
     if (d.cuenta) h += menu('Estado de cuenta y facturación', EG.cuentaAviso(d.cuenta), EG.cuentaHtml(d.cuenta));
+    if (YO) h += menu('Mi cuenta y accesos', d.accesos && d.accesos.por_aprobar.length ? { txt: d.accesos.por_aprobar.length + ' por aprobar', warn: true } : null, cuentaHtml(d));
     main.innerHTML = h;
-    pss.forEach(function(p, i){ EG.activarPresupuesto(document.getElementById('psw' + i), p, k, i, { presupuesto_id: p.id }); });
+    if (YO) activarCuenta(d);
+    pss.forEach(function(p, i){ EG.activarPresupuesto(document.getElementById('psw' + i), p, kk, i, Object.assign({ presupuesto_id: p.id }, ref.cliente ? { cliente: ref.cliente } : {})); });
     var f = document.getElementById('sol');
     if (f) {
       var clave = EG.clave();
@@ -75,17 +226,19 @@ details.menu>.in{padding:4px 10px 12px}
         ev.preventDefault();
         var msg = f.querySelector('.msg'), btn = f.querySelector('button');
         var eqsSel = Array.prototype.map.call(f.querySelectorAll('input[name=eq]:checked'), function(c){ return c.value; });
-        if (!f.tipo.value) { msg.textContent = 'Elige qué necesitas.'; return; }
-        if (f.mensaje.value.trim().length < 3) { msg.textContent = 'Cuéntanos qué necesitas.'; return; }
-        if (!eqsSel.length && !f.vehiculo.value.trim()) { msg.textContent = 'Elige el vehículo o escribe cuál es.'; return; }
+        if (!f.elements.tipo.value) { msg.textContent = 'Elige qué necesitas.'; return; }
+        if (f.elements.mensaje.value.trim().length < 3) { msg.textContent = 'Cuéntanos qué necesitas.'; return; }
+        if (!eqsSel.length && !f.elements.vehiculo.value.trim()) { msg.textContent = 'Elige el vehículo o escribe cuál es.'; return; }
         btn.disabled = true; msg.textContent = 'Enviando…';
-        EG.post({ accion: 'solicitar', k: k, tipo: f.tipo.value, equipos: eqsSel, vehiculo: f.vehiculo.value.trim(), mensaje: f.mensaje.value.trim(), nombre: f.nombre.value.trim(), clave: clave }).then(function(res){
+        EG.post(Object.assign({ accion: 'solicitar', tipo: f.elements.tipo.value, equipos: eqsSel, vehiculo: f.elements.vehiculo.value.trim(), mensaje: f.elements.mensaje.value.trim(), nombre: f.elements.nombre.value.trim(), clave: clave }, ref)).then(function(res){
           if (res.ok) f.innerHTML = '<div class="aviso ok">¡Listo! Recibimos tu solicitud. Te contactaremos pronto.</div>';
-          else { btn.disabled = false; msg.textContent = (res.error && res.error.message) || 'No se pudo enviar.'; }
+          else if (!sesionVencida(res)) { btn.disabled = false; msg.textContent = (res.error && res.error.message) || 'No se pudo enviar.'; }
         });
       });
     }
-  });
+  }
+
+  if (EG.token()) entrar(); else pantallaEntrar();
 })();
 </script>
 </body>
