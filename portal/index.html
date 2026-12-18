@@ -21,6 +21,9 @@ details.menu>.in{padding:4px 10px 12px}
 .persona{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--concreto,#eee)}
 .persona:last-child{border-bottom:0}
 .btn.chico{padding:6px 12px;font-size:14px}
+/* 1.44: activar el historial de mis vehículos */
+.terminos{background:var(--concreto,#f4f4f4);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:15px}
+.terminos p{margin:0 0 6px}
 </style>
 </head>
 <body>
@@ -200,6 +203,43 @@ details.menu>.in{padding:4px 10px 12px}
     }); }
   }
 
+  /* ── 1.44: el titular activa o desactiva el historial de todos sus vehículos y equipos ── */
+  function historialHtml(d) {
+    var est = d.historial_estado || 'no', te = d.historial_terminos || null, titular = !!(YO && d.yo && d.yo.rol === 'Titular');
+    var hc = d.historial_cliente || {}, h = '<div class="card" id="histAut"><h3 style="margin-top:0">Historial de mis vehículos y equipos</h3>';
+    if (est === 'activo') h += '<p style="margin:0 0 8px"><span class="chip ok">Activo</span>' + (hc.fecha ? ' desde el ' + E(EG.fecha(hc.fecha)) : '') + '. Aquí ves el historial y la mantención que Eisen Garage revisa y publica.</p>';
+    else if (est === 'pendiente') h += '<p style="margin:0 0 8px"><span class="chip warn">Recibido</span> Eisen Garage lo revisa y publica el historial. ' + E(REVISION) + '</p>';
+    else if (est === 'retirado') h += '<p style="margin:0 0 8px"><span class="chip">Desactivado</span> El historial ya no se muestra en este portal.</p>';
+    else h += '<p style="margin:0 0 8px">Con el historial activo ves aquí los trabajos y la mantención de cada vehículo o equipo.' + (titular ? '' : ' Lo activa el titular de la cuenta.') + '</p>';
+    if (titular && (est === 'activo' || est === 'pendiente')) h += '<button class="btn chico" type="button" id="histOff">Desactivar el historial</button>';
+    if (titular && (est === 'no' || est === 'retirado') && te) {
+      h += '<form id="histOn"><div class="terminos"><b>' + E(te.titulo) + '</b>' + (te.texto || []).map(function(x){ return '<p>' + E(x) + '</p>'; }).join('') + '<p class="muted peq">Versión ' + E(te.version) + '</p></div>' +
+        '<label class="chk"><input type="checkbox" name="acepto"> <b>Acepto</b></label>' +
+        '<button class="btn go" type="submit">' + (est === 'retirado' ? 'Activar de nuevo' : 'Activar el historial de mis vehículos y equipos') + '</button><div class="msg" role="status"></div></form>';
+    }
+    return h + '<div class="msg" id="histMsg" role="status"></div></div>';
+  }
+  function activarHistorial(d) {
+    var enviar = function (body, msg, btn) {
+      btn.disabled = true; msg.textContent = 'Enviando…';
+      EG.post(Object.assign({ accion: 'historial_autorizacion', cliente: d.cliente_id, clave: EG.clave() }, body)).then(function(r){
+        if (r.ok) abrir(d.cliente_id, body.decision === 'activar' ? 'Listo: recibimos tu autorización. ' + REVISION : 'Listo: el historial se desactivó y ya no se muestra.');
+        else if (!sesionVencida(r)) { btn.disabled = false; msg.textContent = (r.error && r.error.message) || 'No se pudo enviar.'; }
+      });
+    };
+    var off = document.getElementById('histOff');
+    if (off) off.addEventListener('click', function(){
+      if (!confirm('¿Desactivar el historial de todos tus vehículos y equipos? Deja de verse al tiro en este portal.')) return;
+      enviar({ decision: 'desactivar' }, document.getElementById('histMsg'), off);
+    });
+    var on = document.getElementById('histOn');
+    if (on) on.addEventListener('submit', function(ev){
+      ev.preventDefault(); var msg = on.querySelector('.msg'), btn = on.querySelector('button');
+      if (!on.elements.acepto.checked) { msg.textContent = 'Para activarlo marca "Acepto".'; return; }
+      enviar({ decision: 'activar', version: d.historial_terminos.version, acepto: true }, msg, btn);
+    });
+  }
+
   /* ── Pinta el portal. ref = { k } (como antes) o { cliente } (con Google). ── */
   function pintar(d, ref, kk, aviso) {
     var eqs = d.equipos || [], hist = d.historiales || {}, pss = d.presupuestos || [];
@@ -231,12 +271,12 @@ details.menu>.in{padding:4px 10px 12px}
         hv += (n || mm) ? '<details><summary>' + EG.patente(e.patente) + '<span><b>' + E(e.nombre || titulo) + '</b><br><span class="muted">' + E(sub) + '</span></span></summary><div class="in">' + (mm ? '<h3>Mantención</h3>' + EG.mantencionHtml(mm) : '') + (n ? (mm ? '<h3>Trabajos</h3>' : '') + EG.historialHtml(hh) : '') + '</div></details>'
           : '<div class="card veh">' + EG.patente(e.patente) + '<div><b>' + E(e.nombre || titulo) + '</b><div class="muted">Sin historial publicado.</div></div></div>';
       });
-      h += menu('Mis vehículos', { txt: eqs.length + (eqs.length === 1 ? ' vehículo' : ' vehículos') }, hv);
+      h += menu('Mis vehículos', { txt: eqs.length + (eqs.length === 1 ? ' vehículo' : ' vehículos') }, (d.historial_estado ? historialHtml(d) : '') + hv);
     }
     if (d.cuenta) h += menu('Estado de cuenta y facturación', EG.cuentaAviso(d.cuenta), EG.cuentaHtml(d.cuenta));
     if (YO) h += menu('Mi cuenta y accesos', d.accesos && d.accesos.por_aprobar.length ? { txt: d.accesos.por_aprobar.length + ' por aprobar', warn: true } : null, cuentaHtml(d));
     main.innerHTML = h;
-    if (YO) activarCuenta(d);
+    if (YO) { activarCuenta(d); activarHistorial(d); }
     pss.forEach(function(p, i){ EG.activarPresupuesto(document.getElementById('psw' + i), p, kk, i, Object.assign({ presupuesto_id: p.id }, ref.cliente ? { cliente: ref.cliente } : {})); });
     var f = document.getElementById('sol');
     if (f) {
