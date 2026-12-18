@@ -158,14 +158,17 @@
     else { var tn = (p.totales || {}).necesario || {}; totalHtml = '<table class="tot"><tr class="g"><td>Total' + (tn.desde ? ' desde' : '') + '</td><td class="n">' + EG.pesos(tn.total) + '</td></tr></table>'; }
     // 1.35: resumen a transferir = lo elegido + saldo de cuentas anteriores (al publicar) + fondo (anticipo). Una sola transferencia.
     var rs = p.resumen;
-    if (rs && (rs.fondo || rs.saldo_al)) {
+    // 1.41 (C1): rechazado o vencido no pide transferencia; autorizado muestra lo acordado (histórico), no lo que se debe hoy.
+    var autorizado = p.estado === 'Autorizado' && p.totales && p.totales.aceptado, cerradoSinPago = !resp && !autorizado;
+    if (rs && (rs.fondo || rs.saldo_al) && !cerradoSinPago) {
       var selIni = p.estado === 'Autorizado' && p.totales && p.totales.aceptado ? p.totales.aceptado.total : resp ? ci(fijoNeto) : (conEtapas && p.totales && p.totales.todo ? p.totales.todo.total : ((p.totales || {}).necesario || {}).total || 0);
       var extra = (rs.saldo_al ? Number(rs.saldo) || 0 : 0) + (Number(rs.fondo) || 0);
-      totalHtml += '<h3>Resumen a transferir</h3><table class="tot" id="' + pre + '-res" data-extra="' + extra + '">' +
-        '<tr><td>' + (resp ? 'Lo que elegiste en este presupuesto' : 'Este presupuesto') + '</td><td class="n" id="' + pre + '-res-sel">' + EG.pesos(selIni) + '</td></tr>' +
+      totalHtml += '<h3>' + (autorizado ? 'Resumen acordado al autorizar' : 'Resumen a transferir') + '</h3><table class="tot" id="' + pre + '-res" data-extra="' + extra + '">' +
+        '<tr><td>' + (resp ? 'Lo que elegiste en este presupuesto' : autorizado ? 'Lo autorizado en este presupuesto' : 'Este presupuesto') + '</td><td class="n" id="' + pre + '-res-sel">' + EG.pesos(selIni) + '</td></tr>' +
         (rs.saldo_al ? '<tr><td>' + (Number(rs.saldo) < 0 ? 'Saldo a tu favor' : EG.esc(rs.saldo_texto || 'Saldo pendiente de cuentas anteriores')) + ' (al ' + EG.fecha(rs.saldo_al) + ')</td><td class="n">' + (Number(rs.saldo) < 0 ? '−' + EG.pesos(-Number(rs.saldo)) : EG.pesos(rs.saldo)) + '</td></tr>' : '') +
         (rs.fondo ? '<tr><td>' + EG.esc(rs.fondo_texto) + '</td><td class="n">' + EG.pesos(rs.fondo) + '</td></tr>' : '') +
-        '<tr class="g"><td>Total a transferir</td><td class="n" id="' + pre + '-res-tot">' + EG.pesos(Math.max(0, selIni + extra)) + '</td></tr></table>' +
+        '<tr class="g"><td>' + (autorizado ? 'Total acordado' : 'Total a transferir') + '</td><td class="n" id="' + pre + '-res-tot">' + EG.pesos(Math.max(0, selIni + extra)) + '</td></tr></table>' +
+        (autorizado ? '<p class="muted peq">Es lo que se acordó al autorizar. Lo que queda por pagar hoy (con los abonos ya hechos) está en tu estado de cuenta.</p>' : '') +
         (rs.fondo ? '<p class="muted peq">El fondo no es un cobro: queda a tu favor y se descuenta a medida que se compran repuestos o se hacen trabajos, con su detalle en tu estado de cuenta.</p>' : '');
     }
     var h = '<article class="card presupuesto" id="' + pre + '">' + banner +
@@ -178,7 +181,7 @@
       (opc.length || gOpc.length ? '<h3>Recomendado (opcional)</h3>' + (resp ? '<p class="muted">Marca lo que quieres que incluyamos.</p>' : '') + (opc.length ? tabla(opc.map(function (x) { return fila(x, chk(x)); }).join('')) : '') + gOpc.map(function (g) { return grupoHtml(g, grupos.indexOf(g)); }).join('') : '')) +
       totalHtml +
       (p.condiciones ? '<h3>Condiciones</h3><pre>' + EG.esc(p.condiciones) + '</pre>' : '') +
-      EG.cobroHtml(p.cobro) +
+      (cerradoSinPago ? '' : EG.cobroHtml(p.cobro)) +
       '<p class="noprint"><button type="button" class="btn ghost" data-imprimir>Imprimir o guardar PDF</button></p>';
     if (resp) {
       h += '<form class="responder noprint" id="' + pre + '-form"><h3>Tu respuesta</h3>' +
@@ -196,6 +199,8 @@
   EG.activarPresupuesto = function (raiz, p, k, idx, extra) {
     var pre = 'ps' + idx, iva = p.iva_pct || 19;
     var imp = raiz.querySelector('#' + pre + ' [data-imprimir]'); if (imp) imp.addEventListener('click', function () { w.print(); });
+    // 1.41 (C1): un presupuesto cerrado (autorizado, rechazado o vencido) se muestra tal como se armó: nada se recalcula.
+    if (!p.puede_responder || !raiz.querySelector('#' + pre + '-form')) return;
     var sels = raiz.querySelectorAll('.' + pre + '-sel');
     var fijo = (p.items || []).filter(function (x) { return !x.opcional && !x.alternativa; }).reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
     var gruposNec = {}; (p.items || []).forEach(function (x) { if (x.alternativa && !x.opcional) gruposNec[String(x.alternativa).toLowerCase()] = x.alternativa; });
