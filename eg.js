@@ -4,15 +4,41 @@
   var API = 'https://script.google.com/macros/s/AKfycbxZSDP-rB5jECMlGl3XE2CkAd1HjTaFQ_96jrI3FLhNUfJZ_UNa1u6WWPiVKfsQmlI/exec';
   var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   var EG = {};
+  /* 1.40: id de cliente OAuth para "Entrar con Google" (el mismo de GOOGLE_CLIENT_ID en el script público; no es secreto).
+   * Vacío = las páginas funcionan como antes, solo con el código del enlace. */
+  EG.GOOGLE = '';
   EG.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   EG.fecha = function (iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? (+m[3]) + ' ' + MESES[+m[2] - 1] + ' ' + m[1] : ''; };
   EG.pesos = function (n) { return n == null || n === '' ? '' : '$' + Math.round(Number(n)).toLocaleString('es-CL'); };
   EG.num = function (n) { return String(n).replace('.', ','); };
   EG.codigo = function () { return (/[#&]k=([0-9a-f]{64})/.exec(location.hash) || [])[1] || ''; };
   EG.clave = function () { return (w.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); };
+  /* 1.40: sesión de Google en esta pestaña (el token dura 1 hora; después se vuelve a entrar con un toque). */
+  EG.token = function () { try { var t = JSON.parse(sessionStorage.getItem('eg_tok') || 'null'); if (t && t.v && (!t.exp || t.exp > Date.now() / 1000 + 60)) return t.v; } catch (e) {} return ''; };
+  EG.tokenGuardar = function (v) {
+    var exp = 0; try { exp = JSON.parse(atob(String(v).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp || 0; } catch (e) {}
+    try { sessionStorage.setItem('eg_tok', JSON.stringify({ v: v, exp: exp })); } catch (e) {}
+  };
+  EG.salir = function () { try { sessionStorage.removeItem('eg_tok'); } catch (e) {} try { if (w.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {} };
+  EG.googleBoton = function (el, cb) {
+    var go = function () {
+      google.accounts.id.initialize({ client_id: EG.GOOGLE, auto_select: true, cancel_on_tap_outside: true, callback: function (r) { if (r && r.credential) { EG.tokenGuardar(r.credential); cb(r.credential); } } });
+      google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill', locale: 'es' });
+    };
+    if (w.google && google.accounts && google.accounts.id) { go(); return; }
+    var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = go;
+    s.onerror = function () { el.textContent = 'No se pudo cargar el botón de Google. Revisa tu conexión e intenta de nuevo.'; };
+    document.head.appendChild(s);
+  };
   EG.post = function (body) {
+    if (EG.GOOGLE && !body.id_token) { var t = EG.token(); if (t) body.id_token = t; }
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), credentials: 'omit', referrerPolicy: 'no-referrer' })
       .then(function (r) { return r.json(); })
+      .then(function (r) {
+        // 1.40: con acceso por Google, los enlaces sueltos (historial, presupuesto, mantención) se abren dentro del portal.
+        if (r && !r.ok && r.error && r.error.code === 'ENTRAR' && !/\/portal\//.test(location.pathname)) { var k = EG.codigo(); location.replace('../portal/' + (k ? '#k=' + k : '')); }
+        return r;
+      })
       .catch(function () { return { ok: false, error: { code: 'RED', message: 'No se pudo conectar. Revisa tu conexión e intenta de nuevo.' } }; });
   };
   EG.estado = function (el, t) { el.innerHTML = '<div class="card estado">' + t + '</div>'; };
