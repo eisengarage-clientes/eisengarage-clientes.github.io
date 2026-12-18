@@ -38,6 +38,25 @@ details.menu>.in{padding:4px 10px 12px}
   var YO = null; // 1.40: respuesta de "entrar" (correo, avisos, clientes)
   var menu = function (titulo, av, cuerpo, abierto) { return '<details class="menu"' + (abierto ? ' open' : '') + '><summary><b>' + titulo + '</b>' + (av && av.txt ? ' <span class="av' + (av.warn ? ' warn' : av.ok ? ' ok' : '') + '">' + E(av.txt) + '</span>' : '') + '</summary><div class="in">' + cuerpo + '</div></details>'; };
 
+  /* ── 1.43: "Ver como cliente" (pase de 10 minutos desde EG Registro): solo lectura, sin Google ── */
+  var VISTA = (/[#&]v=([0-9a-f]{64})/.exec(location.hash) || [])[1] || '';
+  if (VISTA) {
+    document.getElementById('pieEnlace').textContent = 'Vista de administrador: así ve el portal el cliente. Solo lectura.';
+    EG.post({ accion: 'portal_vista', k: VISTA }).then(function(r){
+      if (!r.ok) { EG.estado(main, E(r.error && r.error.code === 'NO_DISPONIBLE' ? 'Este pase venció (dura 10 minutos). Pide otro en EG Registro → cliente → 👁 Ver como cliente.' : (r.error && r.error.message) || 'No se pudo cargar.')); return; }
+      pintar(r.data, {}, '');
+      var hasta = r.data.vista_vence ? new Date(r.data.vista_vence) : null;
+      var banda = document.createElement('div');
+      banda.className = 'card'; banda.setAttribute('role', 'note');
+      banda.style.cssText = 'background:#FFF6DD;border:1px solid #E9C46A';
+      banda.innerHTML = '<b>👁 Vista de administrador</b><br><span class="muted peq">Así ve este portal el cliente (lo último publicado). Aquí no se puede responder ni enviar nada' + (hasta && !isNaN(hasta) ? '. Pase válido hasta las ' + E(('0' + hasta.getHours()).slice(-2) + ':' + ('0' + hasta.getMinutes()).slice(-2)) : '') + '.</span>';
+      main.insertBefore(banda, main.firstChild);
+      Array.prototype.forEach.call(main.querySelectorAll('form button, form input, form select, form textarea'), function(x){ if (x.type === 'submit' || x.tagName === 'BUTTON') { x.disabled = true; x.title = 'Vista de administrador: solo lectura'; } });
+      main.addEventListener('submit', function(ev){ ev.preventDefault(); ev.stopImmediatePropagation(); alert('Vista de administrador: aquí no se envía nada.'); }, true);
+    });
+    return;
+  }
+
   /* ── Sin acceso con Google (como antes): todo con el código del enlace ── */
   if (!EG.GOOGLE) {
     if (!k) { EG.estado(main, 'Este enlace está incompleto. Ábrelo tal como te llegó o pide uno nuevo a Eisen Garage.'); return; }
