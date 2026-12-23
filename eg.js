@@ -38,12 +38,30 @@
       .then(function (r) { return r.json(); })
       .then(function (r) {
         // 1.40: con acceso por Google, los enlaces sueltos (historial, presupuesto, mantención) se abren dentro del portal.
-        if (r && !r.ok && r.error && r.error.code === 'ENTRAR' && !/\/portal\//.test(location.pathname)) { var k = EG.codigo(); location.replace('../portal/' + (k ? '#k=' + k : '')); }
+        if (r && !r.ok && r.error && r.error.code === 'ENTRAR' && !/\/(portal|documento)\//.test(location.pathname)) { var k = EG.codigo(); location.replace('../portal/' + (k ? '#k=' + k : '')); }
         return r;
       })
       .catch(function () { return { ok: false, error: { code: 'RED', message: 'No se pudo conectar. Revisa tu conexión e intenta de nuevo.' } }; });
   };
   EG.estado = function (el, t) { el.innerHTML = '<div class="card estado">' + t + '</div>'; };
+  /* 1.45: PDF de una parte de la página (presupuesto, cuenta o documento completo): se imprime una copia con todo desplegado. */
+  EG.imprimir = function (el, titulo) {
+    if (typeof w.print !== 'function') { w.alert('Este navegador no permite guardar en PDF. Abre el enlace en Chrome o Safari.'); return; }
+    if (document.getElementById('egImp')) return; // ya se está preparando uno
+    var c = document.createElement('div'); c.id = 'egImp';
+    c.innerHTML = '<p class="impcab"><b>EISEN GARAGE</b> · Eisen Garage SpA · RUT 78.417.312-7 · Gulutren 022, Peumo</p>';
+    var copia = el.cloneNode(true); copia.removeAttribute('id'); c.appendChild(copia);
+    Array.prototype.forEach.call(copia.querySelectorAll('.noprint'), function (x) { x.parentNode.removeChild(x); });
+    Array.prototype.forEach.call(copia.querySelectorAll('details'), function (x) { x.setAttribute('open', ''); });
+    // Lo elegido queda escrito: en papel no sirve una casilla.
+    Array.prototype.forEach.call(copia.querySelectorAll('input'), function (x) { var s = document.createElement('span'); s.textContent = x.checked ? '☑' : '☐'; x.parentNode.replaceChild(s, x); });
+    document.body.appendChild(c); document.body.classList.add('solo-imp');
+    var t0 = document.title; if (titulo) document.title = titulo;
+    // En celulares el aviso de "terminó" puede llegar antes de que se arme la vista previa: se limpia unos segundos después.
+    var fin = function () { w.removeEventListener('afterprint', fin); setTimeout(function () { if (!c.parentNode) return; document.body.classList.remove('solo-imp'); document.title = t0; c.parentNode.removeChild(c); }, 3000); };
+    w.addEventListener('afterprint', fin);
+    w.print();
+  };
   EG.patente = function (p) { return p ? '<span class="plate"><small>CHILE</small><b>' + EG.esc(String(p).toUpperCase()) + '</b></span>' : ''; };
   EG.vehiculo = function (v) { if (!v) return ''; return [v.marca, v.modelo, v.anio].filter(Boolean).join(' ') || v.nombre || ''; };
 
@@ -155,19 +173,21 @@
       : p.vencido ? '<div class="aviso">Este presupuesto venció el ' + EG.esc(EG.fecha(p.vence)) + '. Pide uno actualizado a Eisen Garage.</div>' : '';
     var totalHtml;
     if (p.estado === 'Autorizado' && p.totales && p.totales.aceptado) totalHtml = '<table class="tot"><tr class="g"><td>Total autorizado</td><td class="n">' + EG.pesos(p.totales.aceptado.total) + '</td></tr></table>';
-    else if (resp) totalHtml = '<table class="tot"><tr class="g"><td>Total a pagar</td><td class="n" id="' + pre + '-tot">' + EG.pesos(ci(fijoNeto)) + '</td></tr></table><p class="muted peq" id="' + pre + '-falta"></p>';
+    else if (resp) totalHtml = '<table class="tot"><tr class="g"><td>' + (p.resumen && (p.resumen.lineas || []).length ? 'Total de este presupuesto' : 'Total a pagar') + '</td><td class="n" id="' + pre + '-tot">' + EG.pesos(ci(fijoNeto)) + '</td></tr></table><p class="muted peq" id="' + pre + '-falta"></p>';
     else if (conEtapas && p.totales && p.totales.todo) totalHtml = '<table class="tot"><tr class="g"><td>Total (todo lo cotizado)</td><td class="n">' + EG.pesos(p.totales.todo.total) + '</td></tr></table>';
     else { var tn = (p.totales || {}).necesario || {}; totalHtml = '<table class="tot"><tr class="g"><td>Total' + (tn.desde ? ' desde' : '') + '</td><td class="n">' + EG.pesos(tn.total) + '</td></tr></table>'; }
     // 1.35: resumen a transferir = lo elegido + saldo de cuentas anteriores (al publicar) + fondo (anticipo). Una sola transferencia.
     var rs = p.resumen;
     // 1.41 (C1): rechazado o vencido no pide transferencia; autorizado muestra lo acordado (histórico), no lo que se debe hoy.
     var autorizado = p.estado === 'Autorizado' && p.totales && p.totales.aceptado, cerradoSinPago = !resp && !autorizado;
-    if (rs && (rs.fondo || rs.saldo_al) && !cerradoSinPago) {
+    var lin = (rs && rs.lineas) || []; // 1.45: solicitud de transferencia del enlace directo
+    if (rs && (rs.fondo || rs.saldo_al || lin.length) && !cerradoSinPago) {
       var selIni = p.estado === 'Autorizado' && p.totales && p.totales.aceptado ? p.totales.aceptado.total : resp ? ci(fijoNeto) : (conEtapas && p.totales && p.totales.todo ? p.totales.todo.total : ((p.totales || {}).necesario || {}).total || 0);
-      var extra = (rs.saldo_al ? Number(rs.saldo) || 0 : 0) + (Number(rs.fondo) || 0);
+      var extra = (rs.saldo_al ? Number(rs.saldo) || 0 : 0) + (Number(rs.fondo) || 0) + lin.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0);
       totalHtml += '<h3>' + (autorizado ? 'Resumen acordado al autorizar' : 'Resumen a transferir') + '</h3><table class="tot" id="' + pre + '-res" data-extra="' + extra + '">' +
         '<tr><td>' + (resp ? 'Lo que elegiste en este presupuesto' : autorizado ? 'Lo autorizado en este presupuesto' : 'Este presupuesto') + '</td><td class="n" id="' + pre + '-res-sel">' + EG.pesos(selIni) + '</td></tr>' +
         (rs.saldo_al ? '<tr><td>' + (Number(rs.saldo) < 0 ? 'Saldo a tu favor' : EG.esc(rs.saldo_texto || 'Saldo pendiente de cuentas anteriores')) + ' (al ' + EG.fecha(rs.saldo_al) + ')</td><td class="n">' + (Number(rs.saldo) < 0 ? '−' + EG.pesos(-Number(rs.saldo)) : EG.pesos(rs.saldo)) + '</td></tr>' : '') +
+        EG.lineasHtml(lin) +
         (rs.fondo ? '<tr><td>' + EG.esc(rs.fondo_texto) + '</td><td class="n">' + EG.pesos(rs.fondo) + '</td></tr>' : '') +
         '<tr class="g"><td>' + (autorizado ? 'Total acordado' : 'Total a transferir') + '</td><td class="n" id="' + pre + '-res-tot">' + EG.pesos(Math.max(0, selIni + extra)) + '</td></tr></table>' +
         (autorizado ? '<p class="muted peq">Es lo que se acordó al autorizar. Lo que queda por pagar hoy (con los abonos ya hechos) está en tu estado de cuenta.</p>' : '') +
@@ -184,7 +204,7 @@
       totalHtml +
       (p.condiciones ? '<h3>Condiciones</h3><pre>' + EG.esc(p.condiciones) + '</pre>' : '') +
       (cerradoSinPago ? '' : EG.cobroHtml(p.cobro)) +
-      '<p class="noprint"><button type="button" class="btn ghost" data-imprimir>Imprimir o guardar PDF</button></p>';
+      '<p class="noprint"><button type="button" class="btn ghost" data-imprimir>Guardar PDF o imprimir</button></p>';
     if (resp) {
       h += '<form class="responder noprint" id="' + pre + '-form"><h3>Tu respuesta</h3>' +
         '<label class="op"><input type="radio" name="' + pre + '-r" value="Autorizo"> Autorizo el trabajo</label>' +
@@ -200,7 +220,7 @@
   };
   EG.activarPresupuesto = function (raiz, p, k, idx, extra) {
     var pre = 'ps' + idx, iva = EG.iva(p);
-    var imp = raiz.querySelector('#' + pre + ' [data-imprimir]'); if (imp) imp.addEventListener('click', function () { w.print(); });
+    var imp = raiz.querySelector('#' + pre + ' [data-imprimir]'); if (imp) imp.addEventListener('click', function () { EG.imprimir(raiz.querySelector('#' + pre), 'Presupuesto ' + (p.codigo || '') + ' · Eisen Garage'); });
     // 1.41 (C1): un presupuesto cerrado (autorizado, rechazado o vencido) se muestra tal como se armó: nada se recalcula.
     if (!p.puede_responder || !raiz.querySelector('#' + pre + '-form')) return;
     var sels = raiz.querySelectorAll('.' + pre + '-sel');
@@ -260,7 +280,7 @@
       var r = (f.querySelector('input[name="' + pre + '-r"]:checked') || {}).value, msg = f.querySelector('.msg'), btn = f.querySelector('button[type=submit]');
       if (!r) { msg.textContent = 'Elige una opción.'; return; }
       if (r === 'Autorizo' && faltan().length) { msg.textContent = 'Para autorizar, elige una opción en: ' + faltan().join(', ') + '.'; return; }
-      var body = { accion: 'responder', k: k, revision: p.revision, respuesta: r, opcionales: r === 'Autorizo' ? elegidos() : [], nombre: f.nombre.value.trim(), mensaje: f.mensaje.value.trim(), clave: clave };
+      var body = { accion: 'responder', k: k, revision: p.revision, respuesta: r, opcionales: r === 'Autorizo' ? elegidos() : [], nombre: f.elements.nombre.value.trim(), mensaje: f.elements.mensaje.value.trim(), clave: clave };
       if (extra) Object.assign(body, extra);
       btn.disabled = true; msg.textContent = 'Enviando…';
       EG.post(body).then(function (res) {
@@ -308,7 +328,7 @@
     // 3. Total por pagar
     h += '<div class="card"><table class="tot">' + (abiertos.length && aFavor > 0 ? fila('Pendiente', P(subt)) + fila('A tu favor', '−' + P(aFavor)) : '') +
       fila(saldo > 0 ? 'Total por pagar' : saldo < 0 ? 'Saldo a tu favor' : 'Cuenta al día', P(Math.abs(saldo)), 'g') + '</table></div>';
-    if (saldo > 0) h += '<div class="card">' + EG.cobroHtml(c.cobro) + '</div>';
+    if (saldo > 0 && (c.cobro || []).length) h += '<div class="card">' + EG.cobroHtml(c.cobro) + '</div>';
     // 4. Por facturar
     if ((c.por_facturar || []).length) {
       // 1.37: desglose de la factura (los montos de cada línea ya incluyen IVA).
@@ -333,6 +353,49 @@
     }
     return h;
   };
+  /* ── 1.45: enlace directo: un documento para una persona (presupuesto, cuenta o ambos, con o sin solicitud de transferencia) ── */
+  EG.lineasHtml = function (l) {
+    return (l || []).map(function (x) { var m = Number(x.monto) || 0; return '<tr><td>' + EG.esc(x.texto) + (x.al ? ' (al ' + EG.esc(EG.fecha(x.al)) + ')' : '') + '</td><td class="n">' + (m < 0 ? '−' + EG.pesos(-m) : EG.pesos(m)) + '</td></tr>'; }).join('');
+  };
+  /** Un solo total: si la solicitud pide lo ya realizado, reemplaza al saldo que traía el presupuesto (nunca se suman los dos). */
+  EG.directoResumen = function (resumen, sol) {
+    if (!sol || !(sol.lineas || []).length) return resumen;
+    var r = {}; Object.keys(resumen || {}).forEach(function (k) { r[k] = resumen[k]; });
+    if (sol.lineas.some(function (x) { return x.tipo === 'saldo' || x.tipo === 'cobro'; })) { delete r.saldo; delete r.saldo_al; delete r.saldo_texto; }
+    r.lineas = sol.lineas; return r;
+  };
+  EG.directoHtml = function (d, k) {
+    var X = EG.esc, v = d.vehiculo, p = d.presupuesto, sol = d.solicitud, h = '';
+    var hasta = d.vence_en ? new Date(d.vence_en) : null;
+    h += '<div class="card"><p class="muted" style="margin:0">Preparado para</p><h1 style="margin:2px 0 6px">' + X(d.para) + '</h1>' +
+      (v ? '<div class="veh">' + EG.patente(v.patente) + '<div><b>' + X(EG.vehiculo(v)) + '</b></div></div>' : '') +
+      (d.nota ? '<pre style="margin-top:12px">' + X(d.nota) + '</pre>' : '') +
+      '<p class="muted peq" style="margin-bottom:0">Preparado el ' + X(EG.fecha(d.fecha)) + (hasta && !isNaN(hasta) && !d.vista_admin ? ' · este enlace funciona hasta el ' + X(EG.fecha(d.vence_en)) : '') + '. Es personal: no lo compartas.</p></div>';
+    var pideEnPs = false;
+    if (d.presupuesto_id && !p) h += '<div class="card"><div class="aviso">El presupuesto de este enlace ya no está disponible. Pide uno actualizado a Eisen Garage.</div></div>';
+    if (p) {
+      if ((d.cobro || []).length) p.cobro = d.cobro;
+      var cerrado = !p.puede_responder && !(p.estado === 'Autorizado' && p.totales && p.totales.aceptado);
+      if (sol && !cerrado) { p.resumen = EG.directoResumen(p.resumen, sol); pideEnPs = true; }
+      h += '<div id="edPs">' + EG.presupuestoHtml(p, k, 0) + '</div>';
+    }
+    if (sol && !pideEnPs) {
+      var tot = sol.lineas.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0);
+      h += '<div class="card" id="edSol"><h2>Solicitud de transferencia</h2><table class="tot">' + EG.lineasHtml(sol.lineas) + '<tr class="g"><td>Total a transferir</td><td class="n" id="edTot">' + EG.pesos(Math.max(0, tot)) + '</td></tr></table>' +
+        (tot > 0 ? EG.cobroHtml((d.cobro || []).length ? d.cobro : (p && p.cobro) || []) : '') + '</div>';
+    }
+    if (d.cuenta) {
+      if (!sol && !p) d.cuenta.cobro = d.cobro;
+      h += '<div id="edCta"><h2>Estado de cuenta</h2>' + (sol ? '<p class="muted peq">Es el detalle de tu cuenta. Lo que se pide transferir es el total de más arriba.</p>' : '') + EG.cuentaHtml(d.cuenta) + '</div>';
+    }
+    h += '<p class="noprint"><button type="button" class="btn" data-pdf>Guardar todo en PDF</button></p>';
+    return h;
+  };
+  EG.activarDirecto = function (raiz, d, k) {
+    if (d.presupuesto) EG.activarPresupuesto(raiz, d.presupuesto, k, 0, { directo: true, presupuesto_id: d.presupuesto_id });
+    var b = raiz.querySelector('[data-pdf]'); if (b) b.addEventListener('click', function () { EG.imprimir(raiz, 'Eisen Garage ' + (d.codigo || '') + ' · ' + (d.para || '')); });
+  };
+
   /** 1.36.1: aviso corto de la cuenta para el menú del portal. */
   EG.cuentaAviso = function (c) {
     var s = Number((c && c.totales || {}).saldo) || 0;
