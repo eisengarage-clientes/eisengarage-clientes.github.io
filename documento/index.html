@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Documento · Eisen Garage</title>
+<link rel="stylesheet" href="../eg.css">
+</head>
+<body>
+<header><div class="in"><b>EISEN GARAGE</b><span id="sub">Documento</span></div></header>
+<main id="main"><div class="card estado">Cargando…</div></main>
+<footer><p><b>Tus datos.</b> Eisen Garage SpA (RUT 78.417.312-7, Gulutren 022, Peumo) usa tu respuesta solo para gestionar este trabajo. Se guarda en servicios de Google (EE.UU.). Consultas a <a href="mailto:eisengarage@gmail.com">eisengarage@gmail.com</a>. <a href="../privacidad/">Política de privacidad</a>.</p></footer>
+<script src="../eg.js"></script>
+<script>
+/* 1.45: enlace directo. #k= código del cliente · #v= pase de administrador (10 minutos, solo lectura). */
+(function(){
+  var main = document.getElementById('main'), k = EG.codigo(), E = EG.esc;
+  var v = (/[#&]v=([0-9a-f]{64})/.exec(location.hash) || [])[1] || '';
+  if (!k && !v) { EG.estado(main, 'Este enlace está incompleto. Ábrelo tal como te llegó o pide uno nuevo a Eisen Garage.'); return; }
+  function pintar(d) {
+    main.innerHTML = EG.directoHtml(d, k);
+    EG.activarDirecto(main, d, k);
+    if (d.portal) { var p = document.createElement('div'); p.className = 'card noprint'; p.innerHTML = '<p style="margin-top:0">También tienes tu portal con tus vehículos y presupuestos.</p><a class="btn" href="../portal/">Ir a mi portal</a>'; main.appendChild(p); }
+    if (v) {
+      var b = document.createElement('div'); b.className = 'card noprint'; b.setAttribute('role', 'note'); b.style.cssText = 'background:#FFF6DD;border:1px solid #E9C46A';
+      b.innerHTML = '<b>👁 Vista de administrador</b><br><span class="muted peq">Así lo verá ' + E(d.para) + (d.modo === 'Google' ? ', después de entrar con su cuenta de Google' : ', sin necesidad de cuenta') + '. Puedes marcar ítems para ver cómo cambia el total; no se envía nada.</span>';
+      main.insertBefore(b, main.firstChild);
+      Array.prototype.forEach.call(main.querySelectorAll('form button[type=submit]'), function(x){ x.disabled = true; x.title = 'Vista de administrador: solo lectura'; });
+      main.addEventListener('submit', function(ev){ ev.preventDefault(); ev.stopImmediatePropagation(); }, true);
+    }
+  }
+  function entrar(msg) {
+    main.innerHTML = '<div class="card"><h1>Eisen Garage te envió un documento</h1>' + (msg ? '<div class="aviso">' + E(msg) + '</div>' : '') +
+      '<p>Entra con tu cuenta de Google para verlo. La primera cuenta que lo abre queda como la única que puede verlo.</p><div id="gbtn"></div>' +
+      '<p class="muted peq">Usamos tu correo solo para reconocerte; no lo guardamos legible. <a href="../privacidad/">Privacidad</a>.</p></div>';
+    EG.googleBoton(document.getElementById('gbtn'), function(){ cargar(); });
+  }
+  function cargar() {
+    EG.estado(main, 'Cargando…');
+    EG.post(v ? { accion: 'directo', k: v, vista: true } : { accion: 'directo', k: k }).then(function(r){
+      if (r.ok) { pintar(r.data); return; }
+      var c = r.error && r.error.code, m = (r.error && r.error.message) || 'No se pudo cargar.';
+      if (v && c === 'NO_DISPONIBLE') { EG.estado(main, 'Este pase venció (dura 10 minutos). Pide otro en EG Registro.'); return; }
+      if (EG.GOOGLE && c === 'ENTRAR') { entrar(''); return; }
+      if (EG.GOOGLE && (c === 'SESION' || c === 'OTRA_CUENTA')) { EG.salir(); entrar(m); return; }
+      EG.estado(main, E(m));
+    });
+  }
+  cargar();
+})();
+</script>
+</body>
+</html>
