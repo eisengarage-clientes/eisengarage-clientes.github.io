@@ -12,6 +12,8 @@
   EG.pesos = function (n) { return n == null || n === '' ? '' : '$' + Math.round(Number(n)).toLocaleString('es-CL'); };
   EG.num = function (n) { return String(n).replace('.', ','); };
   /* 1.44C (H11): IVA publicado; 0 es un valor válido. 19 solo si el dato no viene. */
+  /* 1.46: total con IVA; si queda a $1 o $2 de una centena, se deja en la centena (igual que conIva_ en EG Registro). */
+  EG.conIva = function (n, iva) { n = Number(n) || 0; var t = n + Math.round(n * iva / 100), c = Math.round(t / 100) * 100; return iva > 0 && c > 0 && Math.abs(t - c) <= 2 ? c : t; };
   EG.iva = function (p) { return p && p.iva_pct !== '' && p.iva_pct != null && Number(p.iva_pct) >= 0 ? Number(p.iva_pct) : 19; };
   EG.codigo = function () { return (/[#&]k=([0-9a-f]{64})/.exec(location.hash) || [])[1] || ''; };
   EG.clave = function () { return (w.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); };
@@ -100,7 +102,7 @@
    * por grupo (radio); en grupos opcionales puede elegir "Ninguna". Los opcionales sueltos se marcan con casilla. */
   EG.presupuestoHtml = function (p, k, idx) {
     var t = p.taller || {}, v = p.vehiculo, iva = EG.iva(p), pre = 'ps' + idx, resp = !!p.puede_responder;
-    var ci = function (n) { n = Number(n) || 0; return n + Math.round(n * iva / 100); };
+    var ci = function (n) { return EG.conIva(n, iva); };
     var items = p.items || [], grupos = [], gIdx = {};
     items.forEach(function (x) {
       if (!x.alternativa) return;
@@ -234,9 +236,9 @@
     };
     var recalcular = function () {
       var neto = fijo; Array.prototype.forEach.call(sels, function (c) { if (c.checked) neto += Number(c.getAttribute('data-t')) || 0; });
-      var el = raiz.querySelector('#' + pre + '-tot'); if (el) el.textContent = EG.pesos(neto + Math.round(neto * iva / 100));
+      var el = raiz.querySelector('#' + pre + '-tot'); if (el) el.textContent = EG.pesos(EG.conIva(neto, iva));
       var res = raiz.querySelector('#' + pre + '-res');
-      if (res) { var sel = neto + Math.round(neto * iva / 100), ex = Number(res.getAttribute('data-extra')) || 0;
+      if (res) { var sel = EG.conIva(neto, iva), ex = Number(res.getAttribute('data-extra')) || 0;
         raiz.querySelector('#' + pre + '-res-sel').textContent = EG.pesos(sel); raiz.querySelector('#' + pre + '-res-tot').textContent = EG.pesos(Math.max(0, sel + ex)); }
       var fl = raiz.querySelector('#' + pre + '-falta'), f = faltan(); if (fl) fl.textContent = f.length ? 'Falta elegir: ' + f.join(', ') + '.' : '';
     };
@@ -255,7 +257,7 @@
       Array.prototype.forEach.call(raiz.querySelectorAll('[id^="' + pre + '-st"]'), function (el) {
         var e = el.id.slice((pre + '-st').length), neto = Number(el.getAttribute('data-fijo')) || 0;
         deEtapa(e).forEach(function (c) { if (c.checked) neto += Number(c.getAttribute('data-t')) || 0; });
-        el.textContent = EG.pesos(neto + Math.round(neto * iva / 100));
+        el.textContent = EG.pesos(EG.conIva(neto, iva));
       });
     };
     Array.prototype.forEach.call(ets, function (et) {
