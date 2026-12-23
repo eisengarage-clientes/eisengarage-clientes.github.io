@@ -210,8 +210,10 @@ details.menu>.in{padding:4px 10px 12px}
     if (est === 'activo') h += '<p style="margin:0 0 8px"><span class="chip ok">Activo</span>' + (hc.fecha ? ' desde el ' + E(EG.fecha(hc.fecha)) : '') + '. Aquí ves el historial y la mantención que Eisen Garage revisa y publica.</p>';
     else if (est === 'pendiente') h += '<p style="margin:0 0 8px"><span class="chip warn">Recibido</span> Eisen Garage lo revisa y publica el historial. ' + E(REVISION) + '</p>';
     else if (est === 'retirado') h += '<p style="margin:0 0 8px"><span class="chip">Desactivado</span> El historial ya no se muestra en este portal.</p>';
+    else if (est === 'verificando') h += '<p style="margin:0 0 8px"><span class="chip warn">Verificando</span> No pudimos revisar tu autorización en este momento, así que el historial queda oculto. Recarga la página en unos minutos.</p>';
+    else if (d.historial_visibles) h += '<p style="margin:0 0 8px"><span class="chip ok">Visible</span> Autorizaste el historial de algunos vehículos directamente en el taller y se ve abajo.' + (titular ? ' Puedes desactivarlo, o activarlo para todos.' : ' Lo activa o desactiva el titular de la cuenta.') + '</p>';
     else h += '<p style="margin:0 0 8px">Con el historial activo ves aquí los trabajos y la mantención de cada vehículo o equipo.' + (titular ? '' : ' Lo activa el titular de la cuenta.') + '</p>';
-    if (titular && (est === 'activo' || est === 'pendiente')) h += '<button class="btn chico" type="button" id="histOff">Desactivar el historial</button>';
+    if (titular && (est === 'activo' || est === 'pendiente' || (est === 'no' && d.historial_visibles))) h += '<button class="btn chico" type="button" id="histOff">Desactivar el historial</button>';
     if (titular && (est === 'no' || est === 'retirado') && te) {
       h += '<form id="histOn"><div class="terminos"><b>' + E(te.titulo) + '</b>' + (te.texto || []).map(function(x){ return '<p>' + E(x) + '</p>'; }).join('') + '<p class="muted peq">Versión ' + E(te.version) + '</p></div>' +
         '<label class="chk"><input type="checkbox" name="acepto"> <b>Acepto</b></label>' +
