@@ -69,15 +69,69 @@
 
   /* ── Historial (A1) ── */
   EG.historialHtml = function (d) {
-    var h = '';
-    (d.trabajos || []).forEach(function (t) {
+    var h = '', n = (d.trabajos || []).length;
+    (d.trabajos || []).forEach(function (t, i) {
+      if (i === 3) h += '<details class="ant"><summary>Trabajos anteriores (' + (n - 3) + ')</summary><div class="in">'; // 1.49: los 3 últimos a la vista
       h += '<div class="card trab"><div class="meta">' + EG.esc(t.aprox ? 'aprox. ' + String(t.fecha || '').slice(0, 4) : EG.fecha(t.fecha)) + (t.tipo ? ' · ' + EG.esc(t.tipo) : '') + (t.km ? ' <span>· ' + EG.esc(Number(t.km).toLocaleString('es-CL')) + ' km</span>' : '') + (t.horas ? ' <span>· ' + EG.esc(t.horas) + ' h</span>' : '') + '</div><pre>' + EG.esc(t.resumen) + '</pre></div>';
     });
+    if (n > 3) h += '</div></details>';
     return h || '<p class="muted">Todavía no hay trabajos publicados.</p>';
   };
 
   /* ── 1.20: resumen de mantención (A5): último cambio de cada ítem y próxima mantención ── */
-  EG.mantencionHtml = function (d) {
+  EG.hoy = function () { var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
+  /** 1.49: cómo va una próxima mantención. uso = último km y horas conocidos. Sin datos para comparar no se inventa nada. */
+  EG.mantEstado = function (p, uso, hoy) {
+    if (!p) return { c: 'gris', o: 3, t: 'Sin próxima definida', falta: '' };
+    uso = uso || {}; hoy = hoy || EG.hoy();
+    var niv = -1, f = [], num = function (n) { return Number(n).toLocaleString('es-CL'); };
+    if (p.fecha) {
+      var dias = Math.round((Date.parse(p.fecha + 'T12:00:00Z') - Date.parse(hoy + 'T12:00:00Z')) / 864e5);
+      niv = Math.max(niv, dias < 0 ? 2 : dias <= 30 ? 1 : 0);
+      f.push(dias < 0 ? 'venció hace ' + num(-dias) + (dias === -1 ? ' día' : ' días') : dias === 0 ? 'toca hoy' : 'falta' + (dias === 1 ? ' 1 día' : 'n ' + num(dias) + ' días'));
+    }
+    [['km', 1000, ' km'], ['horas', 25, ' horas']].forEach(function (k) {
+      if (p[k[0]] == null || p[k[0]] === '' || !uso[k[0]]) return;
+      var r = Math.round(Number(p[k[0]]) - Number(uso[k[0]].n));
+      niv = Math.max(niv, r <= 0 ? 2 : r <= k[1] ? 1 : 0);
+      f.push(r < 0 ? 'pasada por ' + num(-r) + k[2] : r === 0 ? 'toca ahora' : 'faltan ' + num(r) + k[2]);
+    });
+    return niv < 0 ? { c: 'gris', o: 3, t: 'Sin lectura para comparar', falta: '' } : { c: ['verde', 'ama', 'rojo'][niv], o: 2 - niv, t: ['Al día', 'Pronto', 'Vencida'][niv], falta: f.join(' · ') };
+  };
+  /** 1.49: tabla de mantenciones con colores. opc = { hecho: puede informar "ya lo hice", lapiz: función para editar } */
+  EG.mantencionTabla = function (d, opc) {
+    var E = EG.esc, uso = d.uso || {}, num = function (n) { return Number(n).toLocaleString('es-CL'); };
+    var med = function (x) { return [x.km == null || x.km === '' ? '' : num(x.km) + ' km', x.horas == null || x.horas === '' ? '' : num(x.horas) + ' horas']; };
+    var fe = function (x) { return x.aprox ? 'aprox. ' + String(x.fecha || '').slice(0, 4) : EG.fecha(x.fecha); };
+    var filas = d.tabla.map(function (t) {
+      var px = (d.proximas || []).filter(function (p) { return p.item === t.item; }), est = null;
+      px.forEach(function (p) { var e = EG.mantEstado(p, uso); p._e = e; if (!est || e.o < est.o) est = e; });
+      return { t: t, px: px, est: est || EG.mantEstado(null) };
+    }).sort(function (a, b) { return a.est.o - b.est.o; });
+    if (!filas.length) return '<p class="muted">Todavía no hay datos de mantención.</p>';
+    var h = '<div class="card mant">' + filas.map(function (f) {
+      var hs = f.t.hechos.map(function (x) { return '<li>' + E([fe(x)].concat(med(x)).filter(Boolean).join(' · ')) + (x.propio ? ' <span class="muted peq">(lo hiciste tú)</span>' : '') + '</li>'; });
+      return '<div class="mi m-' + f.est.c + '"><div class="mcab"><b>' + E(f.t.item) + '</b><span class="chip c-' + f.est.c + '">' + E(f.est.t) + '</span></div>' +
+        f.px.map(function (p) {
+          return '<div class="mpx">Próxima: <b>' + E(med(p).concat([EG.fecha(p.fecha)]).filter(Boolean).join(' o ')) + '</b>' + (p._e.falta ? ' <span class="muted">(' + E(p._e.falta) + ')</span>' : '') + (opc.lapiz && p.id ? opc.lapiz('proxima', p.id, 'esta mantención') : '') +
+            (p.informado ? '<div class="muted peq">Avisaste que ya se hizo: lo estamos revisando.</div>' : opc.hecho && p.id ? EG.yaLoHiceHtml(p, d.unidad) : '') + '</div>';
+        }).join('') +
+        (hs.length ? '<div class="muted peq" style="margin-top:4px">Últimas veces</div><ul class="mh">' + hs.slice(0, 3).join('') + '</ul>' + (hs.length > 3 ? '<details class="ant"><summary>Anteriores (' + (hs.length - 3) + ')</summary><ul class="mh">' + hs.slice(3).join('') + '</ul></details>' : '') : '<div class="muted peq">Sin registros en el taller.</div>') + '</div>';
+    }).join('') + '</div>';
+    var lec = [['km', ' km'], ['horas', ' horas']].filter(function (k) { return uso[k[0]]; }).map(function (k) { var u = uso[k[0]]; return num(u.n) + k[1] + ' (' + (u.propio ? 'informado por ti, ' : '') + fe(u) + ')'; });
+    h += '<p class="muted peq">' + (lec.length ? 'Los colores se calculan con la última lectura que tenemos: ' + E(lec.join(' y ')) + '. Si ya anduviste más, puede tocar antes.' : 'Los colores se calculan solo por fecha: no tenemos una lectura de km u horas.') + ' <b>Pronto</b> = faltan 30 días, 1.000 km o 25 horas, o menos.</p>';
+    return h;
+  };
+  /** 1.49: formulario "Ya lo hice" de una próxima mantención. */
+  EG.yaLoHiceHtml = function (p, unidad) {
+    var hr = p.horas != null && p.horas !== '' || unidad === 'horas', km = p.km != null && p.km !== '' || !hr;
+    return '<details class="ya noprint"><summary>Ya lo hice</summary><form class="yaf in" data-p="' + EG.esc(p.id) + '"><p class="muted peq" style="margin:0">Si lo hiciste en otro lado o por tu cuenta, cuéntanos y lo revisamos.</p>' +
+      '<label class="f"><span>¿Cuándo? *</span><input type="date" name="fecha" max="' + EG.hoy() + '"></label>' +
+      (km ? '<label class="f"><span>Kilometraje en ese momento</span><input name="km" inputmode="numeric" maxlength="9" placeholder="Ej. 125000"></label>' : '') + (hr ? '<label class="f"><span>Horas de uso en ese momento</span><input name="horas" inputmode="numeric" maxlength="9"></label>' : '') +
+      '<label class="f"><span>Comentario (opcional)</span><input name="comentario" maxlength="500" placeholder="Ej. aceite 10W-40, filtro original"></label><button class="btn go chico" type="submit">Enviar</button><div class="msg" role="status"></div></form></details>';
+  };
+  EG.mantencionHtml = function (d, opc) {
+    if (d.tabla) return EG.mantencionTabla(d, opc || {}); // publicado desde la 1.49
     var km = function (n) { return n == null || n === '' ? '' : Number(n).toLocaleString('es-CL') + ' km'; };
     var cuando = function (x) { return [x.aprox ? 'aprox. ' + String(x.fecha || '').slice(0, 4) : EG.fecha(x.fecha), km(x.km)].filter(Boolean).join(' · '); };
     var h = '';
@@ -392,6 +446,13 @@
     }
     h += '<p class="noprint"><button type="button" class="btn" data-pdf>Guardar todo en PDF</button></p>';
     return h;
+  };
+  /** 1.49: solicitud de transferencia dentro del portal. */
+  EG.transferenciaHtml = function (t) {
+    var E = EG.esc, l = (t.solicitud || {}).lineas || [], tot = l.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0);
+    return '<div class="card">' + (t.vehiculo ? '<p style="margin-top:0"><b>' + E(EG.vehiculo(t.vehiculo)) + '</b></p>' : '') + (t.nota ? '<pre style="margin-bottom:8px">' + E(t.nota) + '</pre>' : '') +
+      '<table class="tot">' + EG.lineasHtml(l) + '<tr class="g"><td>Total a transferir</td><td class="n">' + EG.pesos(Math.max(0, tot)) + '</td></tr></table>' + (tot > 0 ? EG.cobroHtml(t.cobro || []) : '') +
+      '<p class="muted peq" style="margin-bottom:0">Preparada el ' + E(EG.fecha(t.fecha)) + (t.codigo ? ' · ' + E(t.codigo) : '') + '. Cuando transfieras, mándanos el comprobante por WhatsApp. Si ya pagaste, no la tomes en cuenta.</p></div>';
   };
   EG.activarDirecto = function (raiz, d, k) {
     if (d.presupuesto) EG.activarPresupuesto(raiz, d.presupuesto, k, 0, { directo: true, presupuesto_id: d.presupuesto_id });

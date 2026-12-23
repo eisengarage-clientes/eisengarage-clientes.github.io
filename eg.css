@@ -61,6 +61,23 @@ details>.in{padding:0 12px 12px}
 .chip{display:inline-block;font-size:12px;border:1px solid var(--linea);border-radius:999px;padding:1px 9px;background:var(--concreto)}
 .chip.ok{border-color:var(--verde);color:var(--verde)}
 .chip.warn{border-color:var(--senal);color:var(--senal-osc)}
+.btn.chico{padding:6px 12px;font-size:14px}
+/* 1.49: mantenciones con colores (siempre con texto, no solo color) */
+.mi{border-left:5px solid var(--linea);padding:8px 0 10px 12px;margin-bottom:10px}
+.mi:last-child{margin-bottom:0}
+.mcab{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.m-rojo{border-left-color:var(--rojo)}.m-ama{border-left-color:var(--senal)}.m-verde{border-left-color:var(--verde)}
+.chip.c-rojo{border-color:var(--rojo);color:var(--rojo);background:#FCEBEA;font-weight:600}
+.chip.c-ama{border-color:var(--senal);color:var(--senal-osc);background:#FFF4DC;font-weight:600}
+.chip.c-verde{border-color:var(--verde);color:var(--verde);background:#E6F3EA;font-weight:600}
+.mpx{margin:4px 0}
+.mh{margin:2px 0 0;padding-left:18px;font-size:15px}
+details.ant,details.ya{border:0;background:none;margin:4px 0 0}
+details.ant>summary,details.ya>summary{padding:8px 0;font-size:15px;text-decoration:underline;justify-content:flex-start;min-height:40px}
+details.ant>summary::after,details.ya>summary::after{margin-left:0}
+details.ant>.in{padding:0}
+details.ya>.in{border:1px solid var(--linea);border-radius:8px;padding:10px 12px}
+.lapiz{border:1px solid var(--senal);background:#FFF4DC;border-radius:8px;min-width:40px;min-height:36px;font-size:16px;cursor:pointer;margin-left:6px}
 footer{max-width:720px;margin:0 auto;padding:8px 16px 32px;font-size:13px;color:var(--acero)}
 footer a{color:var(--asfalto)}
 @media print{header,footer,.noprint{display:none!important}body{background:#fff}.card{border:none;padding:0}main{max-width:none;padding:0}}
