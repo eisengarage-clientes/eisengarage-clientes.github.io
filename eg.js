@@ -11,6 +11,8 @@
   EG.fecha = function (iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? (+m[3]) + ' ' + MESES[+m[2] - 1] + ' ' + m[1] : ''; };
   EG.pesos = function (n) { return n == null || n === '' ? '' : '$' + Math.round(Number(n)).toLocaleString('es-CL'); };
   EG.num = function (n) { return String(n).replace('.', ','); };
+  /* 1.44C (H11): IVA publicado; 0 es un valor válido. 19 solo si el dato no viene. */
+  EG.iva = function (p) { return p && p.iva_pct !== '' && p.iva_pct != null && Number(p.iva_pct) >= 0 ? Number(p.iva_pct) : 19; };
   EG.codigo = function () { return (/[#&]k=([0-9a-f]{64})/.exec(location.hash) || [])[1] || ''; };
   EG.clave = function () { return (w.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); };
   /* 1.40: sesión de Google en esta pestaña (el token dura 1 hora; después se vuelve a entrar con un toque). */
@@ -79,7 +81,7 @@
    * 1.33: valores con IVA incluido (sin desglose) y grupos de alternativas (x.alternativa): el cliente elige una opción
    * por grupo (radio); en grupos opcionales puede elegir "Ninguna". Los opcionales sueltos se marcan con casilla. */
   EG.presupuestoHtml = function (p, k, idx) {
-    var t = p.taller || {}, v = p.vehiculo, iva = p.iva_pct || 19, pre = 'ps' + idx, resp = !!p.puede_responder;
+    var t = p.taller || {}, v = p.vehiculo, iva = EG.iva(p), pre = 'ps' + idx, resp = !!p.puede_responder;
     var ci = function (n) { n = Number(n) || 0; return n + Math.round(n * iva / 100); };
     var items = p.items || [], grupos = [], gIdx = {};
     items.forEach(function (x) {
@@ -197,7 +199,7 @@
     return h + '</article>';
   };
   EG.activarPresupuesto = function (raiz, p, k, idx, extra) {
-    var pre = 'ps' + idx, iva = p.iva_pct || 19;
+    var pre = 'ps' + idx, iva = EG.iva(p);
     var imp = raiz.querySelector('#' + pre + ' [data-imprimir]'); if (imp) imp.addEventListener('click', function () { w.print(); });
     // 1.41 (C1): un presupuesto cerrado (autorizado, rechazado o vencido) se muestra tal como se armó: nada se recalcula.
     if (!p.puede_responder || !raiz.querySelector('#' + pre + '-form')) return;
