@@ -275,11 +275,12 @@ details.menu>.in{padding:4px 10px 12px}
       });
       h += menu('Mis vehículos', { txt: eqs.length + (eqs.length === 1 ? ' vehículo' : ' vehículos') }, (d.historial_estado ? historialHtml(d) : '') + hv);
     }
-    if (d.cuenta) h += menu('Estado de cuenta y facturación', EG.cuentaAviso(d.cuenta), EG.cuentaHtml(d.cuenta));
+    if (d.cuenta) h += menu('Estado de cuenta y facturación', EG.cuentaAviso(d.cuenta), '<div id="ctaPdf">' + EG.cuentaHtml(d.cuenta) + '</div><p class="noprint"><button type="button" class="btn" id="ctaPdfBtn">Guardar estado de cuenta en PDF</button></p>');
     if (YO) h += menu('Mi cuenta y accesos', d.accesos && d.accesos.por_aprobar.length ? { txt: d.accesos.por_aprobar.length + ' por aprobar', warn: true } : null, cuentaHtml(d));
     main.innerHTML = h;
     if (YO) { activarCuenta(d); activarHistorial(d); }
     pss.forEach(function(p, i){ EG.activarPresupuesto(document.getElementById('psw' + i), p, kk, i, Object.assign({ presupuesto_id: p.id }, ref.cliente ? { cliente: ref.cliente } : {})); });
+    var cp = document.getElementById('ctaPdfBtn'); if (cp) cp.addEventListener('click', function(){ EG.imprimir(document.getElementById('ctaPdf'), 'Estado de cuenta · Eisen Garage'); });
     var f = document.getElementById('sol');
     if (f) {
       var clave = EG.clave();
