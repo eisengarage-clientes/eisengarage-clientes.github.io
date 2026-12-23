@@ -64,3 +64,5 @@ details>.in{padding:0 12px 12px}
 footer{max-width:720px;margin:0 auto;padding:8px 16px 32px;font-size:13px;color:var(--acero)}
 footer a{color:var(--asfalto)}
 @media print{header,footer,.noprint{display:none!important}body{background:#fff}.card{border:none;padding:0}main{max-width:none;padding:0}}
+#egImp{display:none}
+@media print{#egImp table.tot,#egImp .cobro,#egImp tr,#egImp .trab{break-inside:avoid}#egImp h2,#egImp h3{break-after:avoid}body.solo-imp>*{display:none!important}body.solo-imp>#egImp{display:block!important}#egImp .impcab{font-size:12px;border-bottom:1px solid #999;padding-bottom:6px}#egImp details>summary{list-style:none}}
