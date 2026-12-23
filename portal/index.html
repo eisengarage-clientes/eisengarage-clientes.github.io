@@ -42,17 +42,19 @@ details.menu>.in{padding:4px 10px 12px}
   var menu = function (titulo, av, cuerpo, abierto) { return '<details class="menu"' + (abierto ? ' open' : '') + '><summary><b>' + titulo + '</b>' + (av && av.txt ? ' <span class="av' + (av.warn ? ' warn' : av.ok ? ' ok' : '') + '">' + E(av.txt) + '</span>' : '') + '</summary><div class="in">' + cuerpo + '</div></details>'; };
 
   /* ── 1.43: "Ver como cliente" (pase de 10 minutos desde EG Registro): solo lectura, sin Google ── */
-  var VISTA = (/[#&]v=([0-9a-f]{64})/.exec(location.hash) || [])[1] || '';
+  // 1.48: #b= abre el borrador (cómo quedará), también solo para administración.
+  var BORRADOR = (/[#&]b=([0-9a-f]{64})/.exec(location.hash) || [])[1] || '';
+  var VISTA = BORRADOR || (/[#&]v=([0-9a-f]{64})/.exec(location.hash) || [])[1] || '';
   if (VISTA) {
-    document.getElementById('pieEnlace').textContent = 'Vista de administrador: así ve el portal el cliente. Solo lectura.';
-    EG.post({ accion: 'portal_vista', k: VISTA }).then(function(r){
+    document.getElementById('pieEnlace').textContent = BORRADOR ? 'Vista de administrador: así quedará el portal. El cliente todavía no lo ve.' : 'Vista de administrador: así ve el portal el cliente. Solo lectura.';
+    EG.post(BORRADOR ? { accion: 'portal_vista', k: VISTA, borrador: true } : { accion: 'portal_vista', k: VISTA }).then(function(r){
       if (!r.ok) { EG.estado(main, E(r.error && r.error.code === 'NO_DISPONIBLE' ? 'Este pase venció (dura 10 minutos). Pide otro en EG Registro → cliente → 👁 Ver como cliente.' : (r.error && r.error.message) || 'No se pudo cargar.')); return; }
       pintar(r.data, {}, '');
       var hasta = r.data.vista_vence ? new Date(r.data.vista_vence) : null;
       var banda = document.createElement('div');
       banda.className = 'card'; banda.setAttribute('role', 'note');
       banda.style.cssText = 'background:#FFF6DD;border:1px solid #E9C46A';
-      banda.innerHTML = '<b>👁 Vista de administrador</b><br><span class="muted peq">Así ve este portal el cliente (lo último publicado). Aquí no se puede responder ni enviar nada' + (hasta && !isNaN(hasta) ? '. Pase válido hasta las ' + E(('0' + hasta.getHours()).slice(-2) + ':' + ('0' + hasta.getMinutes()).slice(-2)) : '') + '.</span>';
+      banda.innerHTML = (BORRADOR ? '<b>👁 Borrador: así quedará</b><br><span class="muted peq">El cliente todavía no ve esto. Aquí' : '<b>👁 Vista de administrador</b><br><span class="muted peq">Así ve este portal el cliente (lo último publicado). Aquí') + ' no se puede responder ni enviar nada' + (hasta && !isNaN(hasta) ? '. Pase válido hasta las ' + E(('0' + hasta.getHours()).slice(-2) + ':' + ('0' + hasta.getMinutes()).slice(-2)) : '') + '.</span>';
       main.insertBefore(banda, main.firstChild);
       Array.prototype.forEach.call(main.querySelectorAll('form button, form input, form select, form textarea'), function(x){ if (x.type === 'submit' || x.tagName === 'BUTTON') { x.disabled = true; x.title = 'Vista de administrador: solo lectura'; } });
       main.addEventListener('submit', function(ev){ ev.preventDefault(); ev.stopImmediatePropagation(); alert('Vista de administrador: aquí no se envía nada.'); }, true);
@@ -274,6 +276,14 @@ details.menu>.in{padding:4px 10px 12px}
           : '<div class="card veh">' + EG.patente(e.patente) + '<div><b>' + E(e.nombre || titulo) + '</b><div class="muted">Sin historial publicado.</div></div></div>';
       });
       h += menu('Mis vehículos', { txt: eqs.length + (eqs.length === 1 ? ' vehículo' : ' vehículos') }, (d.historial_estado ? historialHtml(d) : '') + hv);
+    }
+    // 1.48: compras y repuestos (sin costos ni proveedor)
+    if (d.compras && d.compras.length) {
+      var porLlegar = d.compras.filter(function(x){ return x.estado === 'Comprado' || x.estado === 'Por comprar' || x.estado === 'Llegó una parte'; }).length;
+      h += menu('Compras y repuestos', porLlegar ? { txt: porLlegar + ' por llegar', warn: true } : { txt: 'Todo llegó', ok: true }, '<div class="card">' + d.compras.map(function(x){
+        var det = [x.vehiculo, x.cantidad !== null && x.cantidad !== undefined && x.cantidad !== 1 ? String(x.cantidad).replace('.', ',') + (x.unidad ? ' ' + x.unidad : '') : '', x.esperada ? 'llega aprox. el ' + EG.fecha(x.esperada) : '', x.llegada ? 'llegó el ' + EG.fecha(x.llegada) : ''].filter(Boolean).join(' · ');
+        return '<div class="persona"><span><b>' + E(x.articulo) + '</b>' + (det ? '<br><span class="muted peq">' + E(det) + '</span>' : '') + '</span><span class="chip' + (x.estado === 'Instalado' || x.estado === 'Llegó al taller' ? ' ok' : ' warn') + '">' + E(x.estado) + '</span></div>';
+      }).join('') + '<p class="muted peq" style="margin-bottom:0">Las fechas de llegada son estimadas: dependen del despacho.</p></div>');
     }
     if (d.cuenta) h += menu('Estado de cuenta y facturación', EG.cuentaAviso(d.cuenta), '<div id="ctaPdf">' + EG.cuentaHtml(d.cuenta) + '</div><p class="noprint"><button type="button" class="btn" id="ctaPdfBtn">Guardar estado de cuenta en PDF</button></p>');
     if (YO) h += menu('Mi cuenta y accesos', d.accesos && d.accesos.por_aprobar.length ? { txt: d.accesos.por_aprobar.length + ' por aprobar', warn: true } : null, cuentaHtml(d));
