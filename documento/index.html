@@ -26,7 +26,7 @@
     if (d.portal) { var p = document.createElement('div'); p.className = 'card noprint'; p.innerHTML = '<p style="margin-top:0">También tienes tu portal con tus vehículos y presupuestos.</p><a class="btn" href="../portal/">Ir a mi portal</a>'; main.appendChild(p); }
     if (v) {
       var b = document.createElement('div'); b.className = 'card noprint'; b.setAttribute('role', 'note'); b.style.cssText = 'background:#FFF6DD;border:1px solid #E9C46A';
-      b.innerHTML = '<b>👁 Vista de administrador</b><br><span class="muted peq">Así lo verá ' + E(d.para) + (d.modo === 'Google' ? ', después de entrar con su cuenta de Google' : ', sin necesidad de cuenta') + '. Puedes marcar ítems para ver cómo cambia el total; no se envía nada.</span>';
+      b.innerHTML = '<b>👁 Vista de administrador</b><br><span class="muted peq">Así lo verá ' + E(d.para) + (d.modo === 'Google' ? ', después de entrar con su cuenta de Google' : d.modo === 'Portal' ? ' dentro de su portal' : ', sin necesidad de cuenta') + '. Puedes marcar ítems para ver cómo cambia el total; no se envía nada.</span>';
       main.insertBefore(b, main.firstChild);
       Array.prototype.forEach.call(main.querySelectorAll('form button[type=submit]'), function(x){ x.disabled = true; x.title = 'Vista de administrador: solo lectura'; });
       main.addEventListener('submit', function(ev){ ev.preventDefault(); ev.stopImmediatePropagation(); }, true);
