@@ -20,7 +20,6 @@ details.menu>.in{padding:4px 10px 12px}
 #gbtn{display:flex;justify-content:center;min-height:44px;margin:14px 0 6px}
 .persona{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--concreto,#eee)}
 .persona:last-child{border-bottom:0}
-.btn.chico{padding:6px 12px;font-size:14px}
 /* 1.44: activar el historial de mis vehículos */
 .terminos{background:var(--concreto,#f4f4f4);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:15px}
 .terminos p{margin:0 0 6px}
@@ -45,16 +44,21 @@ details.menu>.in{padding:4px 10px 12px}
   // 1.48: #b= abre el borrador (cómo quedará), también solo para administración.
   var BORRADOR = (/[#&]b=([0-9a-f]{64})/.exec(location.hash) || [])[1] || '';
   var VISTA = BORRADOR || (/[#&]v=([0-9a-f]{64})/.exec(location.hash) || [])[1] || '';
+  // 1.49: el borrador abierto dentro de EG Registro (#…&e=1) muestra lápices. Solo avisan a la app qué se tocó: quien cambia y
+  // guarda es la app, con la sesión de administración. Esta página no puede modificar nada.
+  var APP = 'https://eisengarage-taller.github.io', EDITA = !!BORRADOR && /[#&]e=1(&|$)/.test(location.hash) && window.parent !== window;
   if (VISTA) {
     document.getElementById('pieEnlace').textContent = BORRADOR ? 'Vista de administrador: así quedará el portal. El cliente todavía no lo ve.' : 'Vista de administrador: así ve el portal el cliente. Solo lectura.';
     EG.post(BORRADOR ? { accion: 'portal_vista', k: VISTA, borrador: true } : { accion: 'portal_vista', k: VISTA }).then(function(r){
       if (!r.ok) { EG.estado(main, E(r.error && r.error.code === 'NO_DISPONIBLE' ? 'Este pase venció (dura 10 minutos). Pide otro en EG Registro → cliente → 👁 Ver como cliente.' : (r.error && r.error.message) || 'No se pudo cargar.')); return; }
       pintar(r.data, {}, '');
+      if (EDITA) Array.prototype.forEach.call(main.querySelectorAll('details:not(.ya):not(.ant)'), function(x){ x.open = true; });
+      if (EDITA) Array.prototype.forEach.call(main.querySelectorAll('[data-ed]'), function(b){ b.addEventListener('click', function(ev){ ev.preventDefault(); ev.stopPropagation(); window.parent.postMessage({ eg: 'editar', tipo: b.getAttribute('data-ed'), id: b.getAttribute('data-id') }, APP); }); });
       var hasta = r.data.vista_vence ? new Date(r.data.vista_vence) : null;
       var banda = document.createElement('div');
       banda.className = 'card'; banda.setAttribute('role', 'note');
       banda.style.cssText = 'background:#FFF6DD;border:1px solid #E9C46A';
-      banda.innerHTML = (BORRADOR ? '<b>👁 Borrador: así quedará</b><br><span class="muted peq">El cliente todavía no ve esto. Aquí' : '<b>👁 Vista de administrador</b><br><span class="muted peq">Así ve este portal el cliente (lo último publicado). Aquí') + ' no se puede responder ni enviar nada' + (hasta && !isNaN(hasta) ? '. Pase válido hasta las ' + E(('0' + hasta.getHours()).slice(-2) + ':' + ('0' + hasta.getMinutes()).slice(-2)) : '') + '.</span>';
+      banda.innerHTML = (BORRADOR ? '<b>👁 Borrador: así quedará</b><br><span class="muted peq">El cliente todavía no ve esto. Aquí' : '<b>👁 Vista de administrador</b><br><span class="muted peq">Así ve este portal el cliente (lo último publicado). Aquí') + (EDITA ? ' toca un lápiz ✏️ para corregir' : ' no se puede responder ni enviar nada') + (hasta && !isNaN(hasta) ? '. Pase válido hasta las ' + E(('0' + hasta.getHours()).slice(-2) + ':' + ('0' + hasta.getMinutes()).slice(-2)) : '') + '.</span>';
       main.insertBefore(banda, main.firstChild);
       Array.prototype.forEach.call(main.querySelectorAll('form button, form input, form select, form textarea'), function(x){ if (x.type === 'submit' || x.tagName === 'BUTTON') { x.disabled = true; x.title = 'Vista de administrador: solo lectura'; } });
       main.addEventListener('submit', function(ev){ ev.preventDefault(); ev.stopImmediatePropagation(); alert('Vista de administrador: aquí no se envía nada.'); }, true);
@@ -95,8 +99,17 @@ details.menu>.in{padding:4px 10px 12px}
       var cs = (d.clientes || []).filter(function(c){ return c.portal; });
       if (cs.length === 1) { if (cs[0].inactivo) pantallaInactivo(cs[0].id, d.aviso); else abrir(cs[0].id, d.aviso); return; }
       if (cs.length > 1) { elegir(cs, d.aviso); return; }
-      main.innerHTML = '<div class="card">' + (d.aviso ? '<div class="aviso">' + E(d.aviso) + '</div>' : '') + '<h1>Sin portales todavía</h1><p>Tu cuenta (' + E(d.correo) + ') aún no tiene acceso a ningún portal.</p><p class="muted">Si Eisen Garage te envió un enlace, ábrelo desde ese mensaje. ' + E(REVISION) + '</p></div>' + cuentaHtml(null);
+      var avis = d.aviso ? '<div class="aviso">' + E(d.aviso) + '</div>' : '';
+      if ((d.clientes || []).length) main.innerHTML = '<div class="card">' + avis + '<h1>Tu portal está en preparación</h1><p>Ya tienes acceso con ' + E(d.correo) + '. Estamos armando tu portal: cuando esté listo te avisamos y lo verás en esta misma página.</p></div>' + cuentaHtml(null);
+      else if (d.registro) main.innerHTML = '<div class="card">' + avis + '<h1>Recibimos tu registro</h1><p>Lo estamos revisando. ' + E(REVISION) + ' Cuando esté aprobado, entra de nuevo a esta página con ' + E(d.correo) + '.</p></div>' + cuentaHtml(null);
+      else main.innerHTML = '<div class="card">' + avis + '<h1>Sin portales todavía</h1><p>Tu cuenta (' + E(d.correo) + ') aún no tiene acceso a ningún portal.</p><p class="muted" style="margin-bottom:0">Si Eisen Garage te envió un enlace, ábrelo desde ese mensaje.</p></div>' +
+        '<form class="card" id="registro"><h2 style="margin-top:0">¿Quieres tener tu portal?</h2><p>Déjanos tu nombre y un vehículo. ' + E(REVISION) + '</p><label class="f"><span>Tu nombre *</span><input name="nombre" maxlength="80" autocomplete="name"></label>' + camposVehiculo() +
+        '<label class="f"><span>Mensaje (opcional)</span><textarea name="mensaje" maxlength="500" rows="2" placeholder="Ej. ya le hicieron una mantención en el taller"></textarea></label><button class="btn go" type="submit">Registrarme</button><p class="muted peq">No pedimos tu teléfono ni guardamos tu correo legible. Si no se aprueba, borramos estos datos. <a href="../privacidad/">Privacidad</a>.</p><div class="msg" role="status"></div></form>' + cuentaHtml(null);
       activarCuenta(null);
+      enviarForm(document.getElementById('registro'), function(f){
+        if (f.elements.nombre.value.trim().length < 2) return 'Escribe tu nombre.';
+        var v = leerVehiculo(f); return typeof v === 'string' ? v : { accion: 'registrarse', nombre: f.elements.nombre.value.trim(), vehiculo: v, mensaje: f.elements.mensaje.value.trim() };
+      }, '<b>¡Listo! Recibimos tu registro.</b><br>' + E(REVISION) + ' Cuando esté aprobado, entra de nuevo a esta página.');
     });
   };
   var elegir = function (cs, aviso) {
@@ -147,12 +160,39 @@ details.menu>.in{padding:4px 10px 12px}
     });
   };
 
+  /* ── 1.49: formularios que solo dejan una solicitud para revisar ── */
+  function camposVehiculo() {
+    return '<label class="f"><span>Tipo</span><select name="vtipo"><option value="">Elegir…</option>' + ['Automóvil', 'Camioneta', 'SUV', 'Camión', 'Tracto camión', 'Maquinaria', 'Grúa horquilla', 'Moto', 'Otro'].map(function(x){ return '<option>' + x + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f"><span>Marca *</span><input name="marca" maxlength="40" placeholder="Ej. Toyota"></label><label class="f"><span>Modelo *</span><input name="modelo" maxlength="60" placeholder="Ej. Hilux 2.4"></label>' +
+      '<label class="f"><span>Año</span><input name="anio" inputmode="numeric" maxlength="4"></label><label class="f"><span>Patente (si tiene)</span><input name="patente" maxlength="12" autocapitalize="characters"></label>' +
+      '<label class="f"><span>Se mide en</span><select name="unidad"><option value="km">Kilómetros</option><option value="horas">Horas de uso</option></select></label><label class="f"><span>Kilometraje u horas de hoy</span><input name="medida" inputmode="numeric" maxlength="9"></label>';
+  }
+  function leerVehiculo(f) {
+    var x = f.elements, v = { tipo: x.vtipo.value, marca: x.marca.value.trim(), modelo: x.modelo.value.trim(), anio: x.anio.value.trim(), patente: x.patente.value.trim(), unidad: x.unidad.value, medida: x.medida.value.trim() };
+    return v.marca.length < 2 || !v.modelo ? 'Escribe la marca y el modelo.' : v;
+  }
+  /** armar(f) devuelve lo que se envía o un texto con lo que falta. */
+  function enviarForm(f, armar, listo, ref) {
+    if (!f) return;
+    var clave = EG.clave();
+    f.addEventListener('submit', function(ev){
+      ev.preventDefault(); var msg = f.querySelector('.msg'), btn = f.querySelector('button[type=submit]'), b = armar(f);
+      if (typeof b === 'string') { msg.textContent = b; return; }
+      btn.disabled = true; msg.textContent = 'Enviando…';
+      EG.post(Object.assign(b, { clave: clave }, ref || {})).then(function(r){
+        if (r.ok) f.innerHTML = '<div class="aviso ok" role="status">' + (r.data && r.data.repetida ? 'Ya lo teníamos: lo estamos revisando.' : listo) + '</div>';
+        else if (!sesionVencida(r)) { btn.disabled = false; msg.textContent = (r.error && r.error.message) || 'No se pudo enviar.'; }
+      });
+    });
+  }
+
   function sesionVencida(r) { if (EG.GOOGLE && r && r.error && r.error.code === 'SESION') { EG.salir(); pantallaEntrar(r.error.message); return true; } return false; }
 
+  var VE = { 'Todo': 've todo', 'Solo mantención e historial': 've solo mantención e historial', 'Solo económico': 've solo presupuestos y pagos' }; // 1.49
   /* ── Mi cuenta: correo, aviso por correo, personas con acceso (titular) y salir ── */
   function cuentaHtml(d) {
     if (!YO) return '';
-    var h = '<div class="card"><p style="margin-top:0">Entraste como <b>' + E(YO.correo) + '</b>' + (d && d.yo ? ' · ' + E(d.yo.rol === 'Titular' ? 'titular de la cuenta' : 'persona autorizada') : '') + '.</p>' +
+    var h = '<div class="card"><p style="margin-top:0">Entraste como <b>' + E(YO.correo) + '</b>' + (d && d.yo ? ' · ' + E(d.yo.rol === 'Titular' ? 'titular de la cuenta' : 'persona autorizada (' + (VE[d.yo.nivel] || VE.Todo) + ')') : '') + '.</p>' +
       '<label class="chk"><input type="checkbox" id="avisos"' + (YO.avisos ? ' checked' : '') + '> <b>Quiero recibir correos de Eisen Garage</b></label>' +
       '<p class="muted peq" style="margin:4px 0 0">Te enviaremos el resumen de cada trabajo, tu estado de cuenta y avisos de compras y próximas mantenciones. Puedes desactivarlo cuando quieras. ' +
       '<i>Si no lo marcas, tu correo solo se usa para reconocerte al entrar; nadie puede leerlo.</i></p><div class="msg" id="avisosMsg" role="status"></div>' +
@@ -160,12 +200,13 @@ details.menu>.in{padding:4px 10px 12px}
     if (d && d.accesos) {
       var a = d.accesos;
       h += '<div class="card"><h3 style="margin-top:0">Personas con acceso</h3>' + a.personas.map(function(x){
-        return '<div class="persona"><span><b>' + E(x.nombre || 'Sin nombre') + '</b>' + (x.yo ? ' (tú)' : '') + '<br><span class="muted peq">' + E(x.rol === 'Titular' ? 'Titular' : 'Autorizada') + (x.pendiente ? ' · invitación sin usar' : x.desde ? ' · desde el ' + E(EG.fecha(x.desde)) : '') + '</span></span>' +
+        return '<div class="persona"><span><b>' + E(x.nombre || 'Sin nombre') + '</b>' + (x.yo ? ' (tú)' : '') + '<br><span class="muted peq">' + E(x.rol === 'Titular' ? 'Titular' : 'Autorizada · ' + (VE[x.nivel] || VE.Todo)) + (x.pendiente ? ' · invitación sin usar' : x.desde ? ' · desde el ' + E(EG.fecha(x.desde)) : '') + '</span></span>' +
           (!x.yo && x.rol !== 'Titular' ? '<button class="btn chico" type="button" data-quitar="' + E(x.id) + '" data-n="' + E(x.nombre) + '">Quitar</button>' : '') + '</div>';
       }).join('') +
       (a.por_aprobar.length ? '<p class="muted peq">Por aprobar: ' + a.por_aprobar.map(function(x){ return E(x.nombre); }).join(', ') + '. ' + E(REVISION) + '</p>' : '') +
       '<form id="agregar" style="margin-top:10px"><b>Dar acceso a otra persona</b><label class="f"><span>Nombre *</span><input name="n" maxlength="80"></label>' +
       '<label class="f"><span>Correo de su cuenta de Google *</span><input name="c" type="email" maxlength="254" autocomplete="off"></label>' +
+      '<label class="f"><span>¿Qué puede ver?</span><select name="nivel"><option value="Todo">Todo</option><option value="Solo mantención e historial">Solo mantención e historial (sin precios ni pagos)</option><option value="Solo económico">Solo presupuestos y pagos</option></select></label>' +
       '<button class="btn" type="submit">Pedir acceso para esta persona</button><p class="muted peq">Eisen Garage lo aprueba antes de que pueda entrar. ' + E(REVISION) + ' No guardamos su correo: solo sirve para reconocerla cuando entre.</p><div class="msg" role="status"></div></form></div>';
     }
     return h;
@@ -198,7 +239,7 @@ details.menu>.in{padding:4px 10px 12px}
       if (f.elements.n.value.trim().length < 2) { msg.textContent = 'Escribe el nombre.'; return; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.elements.c.value.trim())) { msg.textContent = 'Escribe un correo válido.'; return; }
       btn.disabled = true; msg.textContent = 'Enviando…';
-      EG.post({ accion: 'agregar_persona', cliente: d.cliente_id, para_nombre: f.elements.n.value.trim(), para_correo: f.elements.c.value.trim(), clave: clave }).then(function(r){
+      EG.post({ accion: 'agregar_persona', cliente: d.cliente_id, para_nombre: f.elements.n.value.trim(), para_correo: f.elements.c.value.trim(), nivel: f.elements.nivel.value, clave: clave }).then(function(r){
         if (r.ok) { f.innerHTML = '<div class="aviso ok">Listo. ' + E(REVISION) + ' Cuando esté aprobado, esa persona entra a esta misma página con su cuenta de Google.</div>'; }
         else if (!sesionVencida(r)) { btn.disabled = false; msg.textContent = (r.error && r.error.message) || 'No se pudo enviar.'; }
       });
@@ -246,14 +287,18 @@ details.menu>.in{padding:4px 10px 12px}
 
   /* ── Pinta el portal. ref = { k } (como antes) o { cliente } (con Google). ── */
   function pintar(d, ref, kk, aviso) {
-    var eqs = d.equipos || [], hist = d.historiales || {}, pss = d.presupuestos || [];
-    var h = (aviso ? '<div class="card"><div class="aviso">' + E(aviso) + '</div></div>' : '') + '<div class="card"><h1>Hola' + (d.cliente && d.cliente.nombre ? ', ' + E(d.cliente.nombre) : '') + '</h1><p class="muted" style="margin:4px 0 0">Aquí ves tus vehículos, presupuestos' + (d.cuenta ? ', tu estado de cuenta' : '') + (d.solicitar ? ' y puedes pedirnos un trabajo' : '') + '.' + (d.actualizado ? ' Actualizado el ' + E(EG.fecha(d.actualizado)) + '.' : '') + '</p></div>';
+    var eqs = d.equipos || [], hist = d.historiales || {}, pss = d.presupuestos || [], trs = d.transferencias || [];
+    // 1.49: qué ve esta persona (el servidor ya filtró; aquí solo se ajustan los textos) y lápices del borrador.
+    var nv = (d.yo && d.yo.nivel) || 'Todo', eco = nv === 'Solo económico', man = nv === 'Solo mantención e historial', puedeAgregar = d.solicitar && !eco;
+    var L = function(tipo, id, que){ return EDITA ? '<button class="lapiz noprint" type="button" data-ed="' + tipo + '" data-id="' + E(id) + '" title="Editar ' + E(que) + '" aria-label="Editar ' + E(que) + '">✏️</button>' : ''; };
+    var h = (aviso ? '<div class="card"><div class="aviso">' + E(aviso) + '</div></div>' : '') + '<div class="card"><h1>Hola' + (d.cliente && d.cliente.nombre ? ', ' + E(d.cliente.nombre) : '') + L('nombre', '', 'el nombre que ve el cliente') + '</h1><p class="muted" style="margin:4px 0 0">Aquí ves ' + (eco ? 'tus presupuestos' : man ? 'tus vehículos y su mantención' : 'tus vehículos, presupuestos') + (d.cuenta ? ', tu estado de cuenta' : '') + (d.solicitar ? ' y puedes pedirnos un trabajo' : '') + '.' + (d.actualizado ? ' Actualizado el ' + E(EG.fecha(d.actualizado)) + '.' : '') + '</p></div>';
+    if (trs.length) h += menu('Solicitud de transferencia', { txt: trs.length > 1 ? trs.length + ' pendientes' : 'por pagar', warn: true }, trs.map(EG.transferenciaHtml).join('')); // 1.49
     var abiertos = pss.filter(function(p){ return p.puede_responder; });
     if (pss.length) {
       var hp = h; h = '';
       pss.forEach(function(p, i){
         var chip = p.puede_responder ? '<span class="chip warn">Por responder</span>' : p.estado === 'Autorizado' ? '<span class="chip ok">Autorizado</span>' : p.vencido ? '<span class="chip">Vencido</span>' : '<span class="chip">' + E(p.estado) + '</span>';
-        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + ' <span class="muted">' + (p.estado === 'Autorizado' && (p.totales || {}).aceptado ? EG.pesos(p.totales.aceptado.total) : (p.totales || {}).todo ? EG.pesos(p.totales.todo.total) : (((p.totales || {}).necesario || {}).desde ? 'desde ' : '') + EG.pesos(((p.totales || {}).necesario || {}).total)) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, kk, i) + '</div></details>';
+        h += '<details' + (p.puede_responder && pss.length === 1 ? ' open' : '') + '><summary><b>' + E(p.codigo) + '</b> ' + E(p.titulo) + ' ' + chip + L('presupuesto', p.id, 'el presupuesto') + ' <span class="muted">' + (p.estado === 'Autorizado' && (p.totales || {}).aceptado ? EG.pesos(p.totales.aceptado.total) : (p.totales || {}).todo ? EG.pesos(p.totales.todo.total) : (((p.totales || {}).necesario || {}).desde ? 'desde ' : '') + EG.pesos(((p.totales || {}).necesario || {}).total)) + '</span></summary><div class="in" id="psw' + i + '">' + EG.presupuestoHtml(p, kk, i) + '</div></details>';
       });
       var autorizados = pss.filter(function(p){ return p.estado === 'Autorizado'; }).length;
       h = hp + menu('Presupuestos', abiertos.length ? { txt: abiertos.length + ' por autorizar', warn: true } : autorizados ? { txt: autorizados + ' autorizado' + (autorizados > 1 ? 's' : ''), ok: true } : { txt: pss.length + '' }, h);
@@ -267,22 +312,25 @@ details.menu>.in{padding:4px 10px 12px}
         '<label class="f"><span>Quién lo pide (opcional)</span><input name="nombre" maxlength="80" autocomplete="name"></label>' +
         '<button class="btn go" type="submit">Enviar solicitud</button><div class="msg" role="status"></div></form>');
     }
-    if (eqs.length) {
-      var hv = '';
+    if (eqs.length || puedeAgregar) {
+      var hv = '', agrega = '';
       eqs.forEach(function(e){
         var hh = hist[e.id], n = hh ? (hh.trabajos || []).length : 0, mm = (d.mantenciones || {})[e.id], titulo = [e.marca, e.modelo, e.anio].filter(Boolean).join(' ') || e.nombre;
         var sub = [mm ? 'resumen de mantención' : '', n ? n + ' trabajo' + (n === 1 ? '' : 's') + ' en el historial' : ''].filter(Boolean).join(' · ');
-        hv += (n || mm) ? '<details><summary>' + EG.patente(e.patente) + '<span><b>' + E(e.nombre || titulo) + '</b><br><span class="muted">' + E(sub) + '</span></span></summary><div class="in">' + (mm ? '<h3>Mantención</h3>' + EG.mantencionHtml(mm) : '') + (n ? (mm ? '<h3>Trabajos</h3>' : '') + EG.historialHtml(hh) : '') + '</div></details>'
-          : '<div class="card veh">' + EG.patente(e.patente) + '<div><b>' + E(e.nombre || titulo) + '</b><div class="muted">Sin historial publicado.</div></div></div>';
+        hv += (n || mm) ? '<details><summary>' + EG.patente(e.patente) + '<span><b>' + E(e.nombre || titulo) + '</b><br><span class="muted">' + E(sub) + '</span></span>' + L('equipo', e.id, 'los datos del vehículo') + '</summary><div class="in">' + (mm ? '<h3>Mantención</h3>' + EG.mantencionHtml(mm, { hecho: true, lapiz: EDITA ? L : null }) : '') + (n || EDITA ? (mm || EDITA ? '<h3>Trabajos' + L('historial', e.id, 'el historial') + '</h3>' : '') + EG.historialHtml(hh || {}) : '') +
+            '<p class="noprint"><button type="button" class="btn chico" data-pdfv="' + E(e.nombre || titulo) + '">Guardar en PDF</button></p></div></details>'
+          : '<div class="card veh">' + EG.patente(e.patente) + '<div><b>' + E(e.nombre || titulo) + '</b>' + L('equipo', e.id, 'los datos del vehículo') + L('historial', e.id, 'el historial').replace('✏️', '📜') + (eco ? '' : '<div class="muted">Sin historial publicado.</div>') + '</div></div>';
       });
-      h += menu('Mis vehículos', { txt: eqs.length + (eqs.length === 1 ? ' vehículo' : ' vehículos') }, (d.historial_estado ? historialHtml(d) : '') + hv);
+      if ((d.vehiculos_por_revisar || []).length) agrega += '<div class="aviso">Estamos revisando: ' + d.vehiculos_por_revisar.map(E).join(', ') + '.</div>';
+      if (puedeAgregar) agrega += '<details><summary><b>+ Agregar un vehículo o equipo</b></summary><div class="in"><form id="addv">' + camposVehiculo() + '<label class="f"><span>Comentario (opcional)</span><input name="comentario" maxlength="500"></label><button class="btn go" type="submit">Enviar</button><p class="muted peq">Lo revisamos antes de sumarlo a tu portal.</p><div class="msg" role="status"></div></form></div></details>';
+      h += menu('Mis vehículos', { txt: eqs.length + (eqs.length === 1 ? ' vehículo' : ' vehículos') }, (d.historial_estado ? historialHtml(d) : '') + hv + agrega);
     }
     // 1.48: compras y repuestos (sin costos ni proveedor)
     if (d.compras && d.compras.length) {
       var porLlegar = d.compras.filter(function(x){ return x.estado === 'Comprado' || x.estado === 'Por comprar' || x.estado === 'Llegó una parte'; }).length;
       h += menu('Compras y repuestos', porLlegar ? { txt: porLlegar + ' por llegar', warn: true } : { txt: 'Todo llegó', ok: true }, '<div class="card">' + d.compras.map(function(x){
         var det = [x.vehiculo, x.cantidad !== null && x.cantidad !== undefined && x.cantidad !== 1 ? String(x.cantidad).replace('.', ',') + (x.unidad ? ' ' + x.unidad : '') : '', x.esperada ? 'llega aprox. el ' + EG.fecha(x.esperada) : '', x.llegada ? 'llegó el ' + EG.fecha(x.llegada) : ''].filter(Boolean).join(' · ');
-        return '<div class="persona"><span><b>' + E(x.articulo) + '</b>' + (det ? '<br><span class="muted peq">' + E(det) + '</span>' : '') + '</span><span class="chip' + (x.estado === 'Instalado' || x.estado === 'Llegó al taller' ? ' ok' : ' warn') + '">' + E(x.estado) + '</span></div>';
+        return '<div class="persona"><span><b>' + E(x.articulo) + '</b>' + L('compra', x.id, 'esta compra') + (det ? '<br><span class="muted peq">' + E(det) + '</span>' : '') + '</span><span class="chip' + (x.estado === 'Instalado' || x.estado === 'Llegó al taller' ? ' ok' : ' warn') + '">' + E(x.estado) + '</span></div>';
       }).join('') + '<p class="muted peq" style="margin-bottom:0">Las fechas de llegada son estimadas: dependen del despacho.</p></div>');
     }
     if (d.cuenta) h += menu('Estado de cuenta y facturación', EG.cuentaAviso(d.cuenta), '<div id="ctaPdf">' + EG.cuentaHtml(d.cuenta) + '</div><p class="noprint"><button type="button" class="btn" id="ctaPdfBtn">Guardar estado de cuenta en PDF</button></p>');
@@ -291,6 +339,15 @@ details.menu>.in{padding:4px 10px 12px}
     if (YO) { activarCuenta(d); activarHistorial(d); }
     pss.forEach(function(p, i){ EG.activarPresupuesto(document.getElementById('psw' + i), p, kk, i, Object.assign({ presupuesto_id: p.id }, ref.cliente ? { cliente: ref.cliente } : {})); });
     var cp = document.getElementById('ctaPdfBtn'); if (cp) cp.addEventListener('click', function(){ EG.imprimir(document.getElementById('ctaPdf'), 'Estado de cuenta · Eisen Garage'); });
+    // 1.49: PDF por vehículo, "Ya lo hice" y agregar vehículo
+    Array.prototype.forEach.call(main.querySelectorAll('[data-pdfv]'), function(b){ b.addEventListener('click', function(){ EG.imprimir(b.closest('details'), b.getAttribute('data-pdfv') + ' · Eisen Garage'); }); });
+    if (!VISTA) {
+      enviarForm(document.getElementById('addv'), function(f){ var v = leerVehiculo(f); return typeof v === 'string' ? v : { accion: 'agregar_vehiculo', vehiculo: v, comentario: f.elements.comentario.value.trim() }; }, '¡Listo! Lo revisamos y lo sumamos a tu portal.', ref);
+      Object.keys(d.mantenciones || {}).forEach(function(eq){ ((d.mantenciones[eq] || {}).proximas || []).forEach(function(px){
+        var f = px.id && main.querySelector('.yaf[data-p="' + px.id + '"]');
+        enviarForm(f, function(f){ var x = f.elements; return !x.fecha.value ? 'Escribe la fecha en que se hizo.' : { accion: 'ya_lo_hice', equipo_id: eq, pendiente_id: px.id, fecha: x.fecha.value, km: x.km ? x.km.value.trim() : '', horas: x.horas ? x.horas.value.trim() : '', comentario: x.comentario.value.trim() }; }, '¡Gracias! Lo revisamos y actualizamos tu mantención.', ref);
+      }); });
+    }
     var f = document.getElementById('sol');
     if (f) {
       var clave = EG.clave();
