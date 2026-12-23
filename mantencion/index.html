@@ -27,8 +27,9 @@
     var h = '<div class="card veh">' + EG.patente(v.patente) + '<div><h1>' + E(EG.vehiculo(v) || 'Vehículo') + '</h1>' + (d.actualizado ? '<div class="muted">Actualizado el ' + E(EG.fecha(d.actualizado)) + '</div>' : '') + '</div></div>';
     h += EG.mantencionHtml(d);
     var tl = d.taller || {};
-    h += '<p class="muted">' + E(tl.nombre || 'Eisen Garage SpA') + (tl.direccion ? ' · ' + E(tl.direccion) : '') + '</p>';
+    h += '<p class="muted">' + E(tl.nombre || 'Eisen Garage SpA') + (tl.direccion ? ' · ' + E(tl.direccion) : '') + '</p><p class="noprint"><button type="button" class="btn" id="pdf">Guardar en PDF</button></p>';
     main.innerHTML = h;
+    document.getElementById('pdf').addEventListener('click', function(){ EG.imprimir(main, 'Mantención · ' + (EG.vehiculo(v) || 'vehículo') + ' · Eisen Garage'); });
   });
 })();
 </script>
