@@ -84,19 +84,24 @@
   EG.mantEstado = function (p, uso, hoy) {
     if (!p) return { c: 'gris', o: 3, t: 'Sin próxima definida', falta: '' };
     uso = uso || {}; hoy = hoy || EG.hoy();
-    var niv = -1, f = [], num = function (n) { return Number(n).toLocaleString('es-CL'); };
+    var niv = -1, f = [], sin = [], num = function (n) { return Number(n).toLocaleString('es-CL'); };
     if (p.fecha) {
       var dias = Math.round((Date.parse(p.fecha + 'T12:00:00Z') - Date.parse(hoy + 'T12:00:00Z')) / 864e5);
       niv = Math.max(niv, dias < 0 ? 2 : dias <= 30 ? 1 : 0);
       f.push(dias < 0 ? 'venció hace ' + num(-dias) + (dias === -1 ? ' día' : ' días') : dias === 0 ? 'toca hoy' : 'falta' + (dias === 1 ? ' 1 día' : 'n ' + num(dias) + ' días'));
     }
     [['km', 1000, ' km'], ['horas', 25, ' horas']].forEach(function (k) {
-      if (p[k[0]] == null || p[k[0]] === '' || !uso[k[0]]) return;
-      var r = Math.round(Number(p[k[0]]) - Number(uso[k[0]].n));
+      if (p[k[0]] == null || p[k[0]] === '') return;
+      if (!uso[k[0]]) { sin.push(k[0]); return; }
+      var r = Math.round((Number(p[k[0]]) - Number(uso[k[0]].n)) * 10) / 10; // las horas pueden traer decimales
       niv = Math.max(niv, r <= 0 ? 2 : r <= k[1] ? 1 : 0);
       f.push(r < 0 ? 'pasada por ' + num(-r) + k[2] : r === 0 ? 'toca ahora' : 'faltan ' + num(r) + k[2]);
     });
-    return niv < 0 ? { c: 'gris', o: 3, t: 'Sin lectura para comparar', falta: '' } : { c: ['verde', 'ama', 'rojo'][niv], o: 2 - niv, t: ['Al día', 'Pronto', 'Vencida'][niv], falta: f.join(' · ') };
+    // 1.49.1: si falta la lectura de un objetivo no se dice "Al día"; una alerta ya comprobada manda igual.
+    var fl = sin.length ? 'alta lectura de ' + sin.join(' y ') : '';
+    if (fl && niv < 1) return { c: 'gris', o: 1.5, t: 'F' + fl, falta: f.join(' · ') };
+    if (fl) f.push('f' + fl);
+    return niv < 0 ? { c: 'gris', o: 3, t: 'Sin fecha, km ni horas', falta: '' } : { c: ['verde', 'ama', 'rojo'][niv], o: 2 - niv, t: ['Al día', 'Pronto', 'Vencida'][niv], falta: f.join(' · ') };
   };
   /** 1.49: tabla de mantenciones con colores. opc = { hecho: puede informar "ya lo hice", lapiz: función para editar } */
   EG.mantencionTabla = function (d, opc) {
@@ -127,7 +132,7 @@
     var hr = p.horas != null && p.horas !== '' || unidad === 'horas', km = p.km != null && p.km !== '' || !hr;
     return '<details class="ya noprint"><summary>Ya lo hice</summary><form class="yaf in" data-p="' + EG.esc(p.id) + '"><p class="muted peq" style="margin:0">Si lo hiciste en otro lado o por tu cuenta, cuéntanos y lo revisamos.</p>' +
       '<label class="f"><span>¿Cuándo? *</span><input type="date" name="fecha" max="' + EG.hoy() + '"></label>' +
-      (km ? '<label class="f"><span>Kilometraje en ese momento</span><input name="km" inputmode="numeric" maxlength="9" placeholder="Ej. 125000"></label>' : '') + (hr ? '<label class="f"><span>Horas de uso en ese momento</span><input name="horas" inputmode="numeric" maxlength="9"></label>' : '') +
+      (km ? '<label class="f"><span>Kilometraje en ese momento</span><input name="km" inputmode="numeric" maxlength="9" placeholder="Ej. 125000"></label>' : '') + (hr ? '<label class="f"><span>Horas de uso en ese momento</span><input name="horas" inputmode="decimal" maxlength="9" placeholder="Ej. 1250 o 125,5"></label>' : '') +
       '<label class="f"><span>Comentario (opcional)</span><input name="comentario" maxlength="500" placeholder="Ej. aceite 10W-40, filtro original"></label><button class="btn go chico" type="submit">Enviar</button><div class="msg" role="status"></div></form></details>';
   };
   EG.mantencionHtml = function (d, opc) {
