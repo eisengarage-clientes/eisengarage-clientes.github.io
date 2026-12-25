@@ -279,7 +279,7 @@
     }
     return h + '</article>';
   };
-  EG.activarPresupuesto = function (raiz, p, k, idx, extra) {
+  EG.activarPresupuesto = function (raiz, p, k, idx, extra, alResponder) {
     var pre = 'ps' + idx, iva = EG.iva(p);
     var imp = raiz.querySelector('#' + pre + ' [data-imprimir]'); if (imp) imp.addEventListener('click', function () { EG.imprimir(raiz.querySelector('#' + pre), 'Presupuesto ' + (p.codigo || '') + ' · Eisen Garage'); });
     // 1.41 (C1): un presupuesto cerrado (autorizado, rechazado o vencido) se muestra tal como se armó: nada se recalcula.
@@ -345,7 +345,8 @@
       if (extra) Object.assign(body, extra);
       btn.disabled = true; msg.textContent = 'Enviando…';
       EG.post(body).then(function (res) {
-        if (res.ok) { f.innerHTML = '<div class="aviso ok">¡Gracias! Recibimos tu respuesta (' + EG.esc(r) + '). Eisen Garage la revisará y te contactará.</div>'; }
+        if (res.ok && alResponder) alResponder(f, body); // 1.57
+        else if (res.ok) { f.innerHTML = '<div class="aviso ok">¡Gracias! Recibimos tu respuesta (' + EG.esc(r) + '). Eisen Garage la revisará y te contactará.</div>'; }
         else { btn.disabled = false; msg.textContent = (res.error && res.error.message) || 'No se pudo enviar.'; if (res.error && res.error.code === 'CAMBIO') clave = EG.clave(); }
       });
     });
@@ -426,6 +427,7 @@
     r.lineas = sol.lineas; return r;
   };
   EG.directoHtml = function (d, k) {
+    if (d.hechos) return EG.paginaHtml(d, k); // 1.57
     var X = EG.esc, v = d.vehiculo, p = d.presupuesto, sol = d.solicitud, h = '';
     var hasta = d.vence_en ? new Date(d.vence_en) : null;
     h += '<div class="card"><p class="muted" style="margin:0">Preparado para</p><h1 style="margin:2px 0 6px">' + X(d.para) + '</h1>' +
@@ -460,7 +462,129 @@
       '<p class="muted peq" style="margin-bottom:0">Preparada el ' + E(EG.fecha(t.fecha)) + (t.codigo ? ' · ' + E(t.codigo) : '') + '. Cuando transfieras, mándanos el comprobante por WhatsApp. Si ya pagaste, no la tomes en cuenta.</p></div>';
   };
   EG.activarDirecto = function (raiz, d, k) {
+    if (d.hechos) { EG.activarPagina(raiz, d, k); return; } // 1.57
     if (d.presupuesto) EG.activarPresupuesto(raiz, d.presupuesto, k, 0, { directo: true, presupuesto_id: d.presupuesto_id });
+    var b = raiz.querySelector('[data-pdf]'); if (b) b.addEventListener('click', function () { EG.imprimir(raiz, 'Eisen Garage ' + (d.codigo || '') + ' · ' + (d.para || '')); });
+  };
+
+  /* ── 1.57: una sola página para presupuesto, cobro o los dos ──
+   * La misma función la usa EG Registro para mostrarla y editarla (opc.lapiz = true agrega los lápices; el cliente nunca los ve).
+   * Los id y clases ps0-* son los de siempre: activarPresupuesto calcula igual que en el presupuesto anterior. */
+  EG.paginaHtml = function (d, k, opc) {
+    opc = opc || {};
+    var X = EG.esc, P = EG.pesos, v = d.vehiculo, p = d.presupuesto, hs = d.hechos || [], lin = (d.solicitud || {}).lineas || [], info = opc.hechos || [], h = '';
+    var L = function (que, dice) { return opc.lapiz ? '<button type="button" class="lapiz" data-lapiz="' + X(que) + '" aria-label="Editar ' + X(dice) + '">✏️</button>' : ''; };
+    var mas = function (que, txt) { return opc.lapiz && txt ? '<button type="button" class="mas" data-lapiz="' + X(que) + '">' + X(txt) + '</button>' : ''; };
+    var hasta = d.vence_en ? new Date(d.vence_en) : null, ahora = lin.reduce(function (s, x) { return s + (Number(x.monto) || 0); }, 0), otras = lin.filter(function (x) { return x.tipo !== 'cobro' || x.monto < 0; });
+    var resp = !!(p && p.puede_responder), aut = !!(p && p.estado === 'Autorizado' && p.totales && p.totales.aceptado);
+    h += '<div class="card pg-cab"><p class="muted">Preparado para</p><h1>' + X(d.para) + L('para', 'el nombre') + '</h1>' +
+      (v ? '<div class="veh">' + EG.patente(v.patente) + '<div><b>' + X(EG.vehiculo(v)) + '</b></div></div>' : '') +
+      (!hs.length && p ? (d.lectura ? '<div class="pg-d"><span>🛣️ ' + (/horas$/.test(d.lectura) ? 'Horas de uso' : 'Kilometraje') + '</span><b>' + X(d.lectura) + '</b>' + L('kmps', 'el km') + '</div>' : mas('kmps', opc.kmps)) : '') +
+      (d.nota ? '<div class="pg-nota"><pre>' + X(d.nota) + '</pre>' + L('nota', 'el mensaje') + '</div>' : mas('nota', 'Agregar un mensaje')) +
+      '<p class="muted peq">' + (d.actualizado ? 'Actualizado el ' + X(EG.fecha(d.actualizado)) : 'Preparado el ' + X(EG.fecha(d.fecha))) + (hasta && !isNaN(hasta) && !d.vista_admin ? ' · este enlace funciona hasta el ' + X(EG.fecha(d.vence_en)) : '') + '. Es personal: no lo compartas. Valores con IVA incluido.</p></div>';
+    // 1. Ya realizado
+    if (hs.length || lin.length) {
+      h += '<section class="pg-sec hecho" id="pgHecho"><h2><i>✓</i> ' + (hs.length ? 'Ya realizado, por pagar' : 'Por pagar ahora') + '</h2>' + hs.map(function (t, i) {
+        var f = info[i] || {};
+        return '<div class="card pg-t"><div class="pg-tt"><b>' + X(t.titulo) + '</b><span class="muted">' + X([EG.fecha(t.fecha), t.vehiculo].filter(Boolean).join(' · ')) + '</span></div>' +
+          (t.hecho ? '<div class="pg-ed"><pre>' + X(t.hecho) + '</pre>' + (f.fijo ? '' : L('hecho:' + i, 'qué se hizo')) + '</div>' : mas('hecho:' + i, f.fijo ? '' : 'Escribir qué se hizo')) +
+          (f.revisar && opc.lapiz ? '<button type="button" class="mas ojo" data-lapiz="hecho:' + i + '">Revisa este texto: el cliente lo va a leer</button>' : '') +
+          t.lineas.map(function (x, j) {
+            return '<div class="pg-l"><span>' + X(x.texto) + (x.pagado > 0 ? '<small>Total ' + P(x.monto) + ' · abonado ' + P(x.pagado) + '</small>' : '') + '</span><b>' + P(x.falta) + '</b>' + L('linea:' + i + ':' + j, x.texto) + '</div>';
+          }).join('') + mas('cobro:' + i, f.fijo ? '' : 'Agregar otro cobro') +
+          (t.lectura ? '<div class="pg-d"><span>🛣️ ' + (/horas$/.test(t.lectura) ? 'Horas de uso' : 'Kilometraje') + '</span><b>' + X(t.lectura) + '</b>' + L('km:' + i, 'el km') + '</div>' : mas('km:' + i, f.km)) +
+          (t.proximas ? '<div class="pg-d"><span>🔧 Próxima mantención</span><b>' + t.proximas.map(X).join('<br>') + '</b>' + L('prox:' + i, 'la próxima mantención') + '</div>' : mas('prox:' + i, f.px)) + '</div>';
+      }).join('') +
+        (otras.length ? '<div class="card pg-t">' + otras.map(function (x) { var m = Number(x.monto); return '<div class="pg-l"><span>' + X(x.texto) + '</span><b>' + (m < 0 ? '−' + P(-m) : P(m)) + '</b>' + (x.tipo === 'cobro' ? '' : L('extra', x.texto)) + '</div>'; }).join('') + '</div>' : '') +
+        '<div class="pg-tot"><span>Por pagar ahora</span><b id="pgAhora">' + P(Math.max(0, ahora)) + '</b></div></section>';
+    }
+    // 2. Por hacer
+    if (d.presupuesto_id && !p) h += '<div class="card"><div class="aviso">El presupuesto de este enlace ya no está disponible. Pide uno actualizado a Eisen Garage.</div></div>';
+    if (p) h += EG.paginaPresupuestoHtml(p, L, mas, ahora, lin, resp, aut);
+    // 3. Responder
+    if (resp) h += EG.paginaResponderHtml();
+    // 4. Cómo pagar
+    var cob = (d.cobro || []).length ? d.cobro : (p && p.cobro) || [], pagar = ahora > 0 || resp || aut;
+    if (pagar && (cob.length || opc.lapiz)) h += '<div class="card pg-pago">' + (cob.length ? EG.cobroHtml(cob).replace('</h3>', L('pago', 'cómo pagar') + '</h3>') : mas('pago', 'Elegir a qué cuenta paga')) +
+      (cob.length ? '<p class="muted peq">' + (ahora > 0 ? 'Cuando transfieras, mándanos el comprobante por WhatsApp. Si ya pagaste, no lo tomes en cuenta.' : 'Autorizar no es pagar: te avisamos cuando corresponda transferir.') + '</p>' : '') + '</div>';
+    if (d.cuenta) h += '<details class="pg-cta" id="edCta"><summary><b>Ver mi estado de cuenta</b></summary><div class="in"><p class="muted peq">Es el detalle de tu cuenta. Lo que se pide pagar es solo lo de más arriba.</p>' + EG.cuentaHtml(d.cuenta) + '</div></details>';
+    h += '<div id="pgComp">' + (aut ? EG.comprobanteHtml({ cuando: EG.fecha(p.cerrado), total: p.totales.aceptado.total, codigo: p.codigo }) : '') + '</div>';
+    return '<div class="pg">' + h + (opc.lapiz ? '' : '<p class="noprint"><button type="button" class="btn" data-pdf>' + (aut ? 'Guardar comprobante (PDF)' : 'Guardar en PDF') + '</button></p>') + '</div>';
+  };
+  /** Lo que se propone hacer: cada cosa en una línea, con su precio final. */
+  EG.paginaPresupuestoHtml = function (p, L, mas, ahora, lin, resp, aut) {
+    var X = EG.esc, P = EG.pesos, iva = EG.iva(p), ci = function (n) { return EG.conIva(n, iva); }, items = p.items || [], pre = 'ps0', grupos = {}, ng = 0, secs = [], sIdx = {};
+    var etapas = items.some(function (x) { return !!x.etapa; }), acep = items.some(function (x) { return x.aceptado !== undefined; });
+    items.forEach(function (x) { if (!x.alternativa) return; var g = String(x.alternativa).toLowerCase(); if (!grupos[g]) grupos[g] = { nombre: x.alternativa, opcional: !!x.opcional, items: [], n: ng++ }; grupos[g].items.push(x); });
+    items.forEach(function (x) {
+      var g = x.alternativa ? grupos[String(x.alternativa).toLowerCase()] : null, n = etapas ? (x.etapa ? String(x.etapa) : 'Otros') : (g ? g.opcional : x.opcional) ? 'Recomendado (opcional)' : '', key = n.toLowerCase();
+      if (g && g.items[0] !== x) return; // el grupo completo va donde aparece su primera opción
+      if (sIdx[key] === undefined) { sIdx[key] = secs.length; secs.push({ nombre: n, partes: [] }); }
+      secs[sIdx[key]].partes.push(g || x);
+    });
+    if (!etapas) secs.sort(function (a, b) { return (a.nombre ? 1 : 0) - (b.nombre ? 1 : 0); });
+    var fila = function (x, input) {
+      var c = Number(x.cantidad) || 1, det = c !== 1 || x.unidad ? EG.num(c) + (x.unidad ? ' ' + x.unidad : '') + (c !== 1 ? ' × ' + P(ci(x.precio_unitario)) : '') : '';
+      var cuerpo = input + '<span>' + X(x.descripcion) + (det ? '<small>' + X(det) + '</small>' : '') + (x.aceptado === true ? '<small class="si">✓ Incluido</small>' : x.aceptado === false ? '<small>No incluido</small>' : '') + '</span><b>' + P(ci(x.total)) + '</b>';
+      return '<div class="pg-l' + (x.aceptado === false ? ' no' : '') + '">' + (input ? '<label>' + cuerpo + '</label>' : cuerpo) + (aut ? '' : L('item:' + items.indexOf(x), x.descripcion)) + '</div>';
+    };
+    var fijo = 0, cuerpo = secs.map(function (s, si) {
+      var fijoS = 0, totS = 0, eleg = 0, filas = s.partes.map(function (x) {
+        if (x.items) {
+          eleg++; var nom = pre + '-g' + x.n;
+          return '<div class="pg-g"><h4>' + X(x.nombre) + (resp ? ' <span class="muted">· elige una' + (x.opcional ? ' (o ninguna)' : '') + '</span>' : '') + '</h4>' + x.items.map(function (y, yi) {
+            if (acep ? y.aceptado === true : yi === 0) totS += Number(y.total) || 0;
+            return fila(y, resp ? '<input type="radio" class="' + pre + '-sel" name="' + nom + '" value="' + X(y.id) + '" data-t="' + Number(y.total) + '"' + (etapas ? ' data-e="' + si + '"' + (yi === 0 ? ' checked' : '') : '') + '>' : '');
+          }).join('') + (resp && x.opcional ? '<div class="pg-l"><label><input type="radio" class="' + pre + '-sel" name="' + nom + '" value="" data-t="0"' + (etapas ? ' data-e="' + si + '"' : ' checked') + '><span>Ninguna</span></label></div>' : '') + '</div>';
+        }
+        if (!x.opcional) { fijoS += Number(x.total) || 0; totS += Number(x.total) || 0; return fila(x, ''); }
+        eleg++; if (!acep || x.aceptado === true) totS += Number(x.total) || 0;
+        return fila(x, resp ? '<input type="checkbox" class="' + pre + '-sel" value="' + X(x.id) + '" data-t="' + Number(x.total) + '"' + (etapas ? ' data-e="' + si + '" checked' : '') + '>' : '');
+      }).join('');
+      fijo += fijoS;
+      return (s.nombre ? '<h3>' + (etapas && resp && eleg ? '<label class="opc etapa"><input type="checkbox" class="' + pre + '-et" data-e="' + si + '" checked> ' + X(s.nombre) + '</label>' : X(s.nombre)) + '</h3>' : '') + filas +
+        (etapas ? '<div class="pg-sub"><span>Subtotal ' + X(s.nombre) + '</span><b id="' + pre + '-st' + si + '" data-fijo="' + fijoS + '">' + P(ci(totS)) + '</b></div>' : '');
+    }).join('');
+    var t = p.totales || {}, rs = p.resumen || {}, cerrado = !resp && !aut;
+    var aviso = aut ? '<div class="aviso ok">Presupuesto autorizado' + (p.cerrado ? ' el ' + X(EG.fecha(p.cerrado)) : '') + '.</div>' : p.estado === 'Rechazado' ? '<div class="aviso">Presupuesto no autorizado' + (p.cerrado ? ' (' + X(EG.fecha(p.cerrado)) + ')' : '') + '.</div>' : p.vencido ? '<div class="aviso">Este presupuesto venció el ' + X(EG.fecha(p.vence)) + '. Pide uno actualizado a Eisen Garage.</div>' : '';
+    var base = aut ? t.aceptado.total : resp ? ci(fijo) : etapas && t.todo ? t.todo.total : (t.necesario || {}).total || 0, elige = items.some(function (x) { return x.opcional || x.alternativa; });
+    var suelto = items.filter(function (x) { return !x.opcional && !x.alternativa; }), dif = suelto.length > 1 && suelto.reduce(function (s, x) { return s + ci(x.total); }, 0) !== ci(suelto.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0));
+    var h = '<section class="pg-sec hacer" id="' + pre + '"><h2><i>' + (aut ? '✓' : '?') + '</i> ' + (aut ? 'Autorizado' : cerrado ? 'Presupuesto' : 'Por hacer, si lo apruebas') + '</h2>' + aviso + '<div class="card pg-t"><div class="pg-tt"><b>' + X(p.titulo) + (aut ? '' : L('titulo', 'el título')) + '</b><span class="muted">Presupuesto ' + X(p.codigo) + (p.revision > 1 ? ' · versión ' + X(p.revision) : '') + (p.vence && !aut ? ' · válido hasta el ' + X(EG.fecha(p.vence)) : '') + '</span></div>' +
+      (p.diagnostico ? '<div class="pg-ed"><pre>' + X(p.diagnostico) + '</pre>' + (aut ? '' : L('diag', 'la explicación')) + '</div>' : aut ? '' : mas('diag', 'Explicar qué se encontró')) +
+      (resp && elige ? '<p class="muted peq">' + (etapas ? 'Todo parte marcado. Desmarca lo que no quieras: el total cambia solo.' : 'Elige lo que quieres: el total cambia solo.') + '</p>' : '') + cuerpo + (aut ? '' : mas('item:nuevo', 'Agregar algo al presupuesto')) +
+      (p.condiciones ? '<div class="pg-ed pg-cond"><div><b>Condiciones</b><pre>' + X(p.condiciones) + '</pre></div>' + (aut ? '' : L('cond', 'las condiciones')) + '</div>' : aut ? '' : mas('cond', 'Agregar condiciones')) + '</div>' +
+      '<div class="pg-tot"><span>' + (aut ? 'Total autorizado' : resp ? 'Si apruebas' : 'Total' + ((t.necesario || {}).desde ? ' desde' : '')) + '</span><b' + (resp ? ' id="' + pre + '-tot"' : '') + '>' + P(base) + '</b></div>' + (resp ? '<p class="pg-falta" id="' + pre + '-falta"></p>' : '') + (dif && !aut ? '<p class="muted peq">La suma puede variar unos pesos por redondeo.</p>' : '');
+    // Lo que se transferiría si aprueba: solo cuando hay algo más que el presupuesto. Autorizado o cerrado no vuelve a sumar.
+    var conSaldo = rs.saldo_al && !lin.some(function (x) { return x.tipo === 'saldo' || x.tipo === 'cobro'; }) ? Number(rs.saldo) || 0 : 0, fondo = Number(rs.fondo) || 0, extra = ahora + conSaldo + fondo;
+    if (resp && (lin.length || conSaldo || fondo)) h += '<div class="card pg-jun" id="' + pre + '-res" data-extra="' + extra + '"><h3>Si apruebas, todo junto</h3>' +
+      (lin.length ? '<div class="pg-l"><span>Por pagar ahora</span><b>' + (ahora < 0 ? '−' + P(-ahora) : P(ahora)) + '</b></div>' : '') + '<div class="pg-l"><span>Lo que apruebes</span><b id="' + pre + '-res-sel">' + P(base) + '</b></div>' +
+      (conSaldo ? '<div class="pg-l"><span>' + (conSaldo < 0 ? 'Saldo a tu favor' : X(rs.saldo_texto || 'Saldo pendiente de cuentas anteriores')) + ' (al ' + X(EG.fecha(rs.saldo_al)) + ')</span><b>' + (conSaldo < 0 ? '−' + P(-conSaldo) : P(conSaldo)) + '</b></div>' : '') +
+      (fondo ? '<div class="pg-l"><span>' + X(rs.fondo_texto) + '<small>Queda a tu favor y se descuenta a medida que se usa.</small></span><b>' + P(fondo) + '</b></div>' : '') +
+      '<div class="pg-sub g"><span>Total</span><b id="' + pre + '-res-tot">' + P(Math.max(0, base + extra)) + '</b></div></div>';
+    if (aut && fondo) h += '<p class="muted peq">También se acordó: ' + X(rs.fondo_texto) + ' ' + P(fondo) + '.</p>';
+    return h + '</section>';
+  };
+  EG.paginaResponderHtml = function () {
+    return '<form class="card responder noprint" id="ps0-form"><h2>¿Lo hacemos?</h2><div class="pg-r"><label><input type="radio" name="ps0-r" value="Autorizo"><span>👍 Autorizo</span></label><label><input type="radio" name="ps0-r" value="No autorizo"><span>No por ahora</span></label><label><input type="radio" name="ps0-r" value="Consulta"><span>Tengo una consulta</span></label></div>' +
+      '<label class="f"><span>Tu nombre *</span><input name="nombre" maxlength="80" autocomplete="name" required></label><label class="f"><span>Mensaje (opcional; obligatorio si es consulta)</span><textarea name="mensaje" maxlength="1000" rows="2"></textarea></label>' +
+      '<button class="btn go" type="submit">Enviar respuesta</button><p class="muted peq">Queda registrada con fecha y hora, y Eisen Garage te confirma. <a href="../privacidad/">Privacidad</a>.</p><div class="msg" role="status"></div></form>';
+  };
+  /** Comprobante de lo autorizado: el enlace vence, esto le queda al cliente. */
+  EG.comprobanteHtml = function (c) {
+    return '<div class="card pg-comp"><h2>Comprobante de autorización</h2><dl class="kv"><dt>Presupuesto</dt><dd>' + EG.esc(c.codigo) + '</dd>' + (c.nombre ? '<dt>Autorizó</dt><dd>' + EG.esc(c.nombre) + '</dd>' : '') + (c.cuando ? '<dt>Cuándo</dt><dd>' + EG.esc(c.cuando) + '</dd>' : '') + '<dt>Total autorizado</dt><dd><b>' + EG.pesos(c.total) + '</b></dd></dl>' +
+      '<p class="muted peq">Autorizar no es pagar: este comprobante no acredita un pago. No es boleta ni factura.</p></div>';
+  };
+  EG.activarPagina = function (raiz, d, k, opc) {
+    opc = opc || {}; var p = d.presupuesto;
+    if (p) EG.activarPresupuesto(raiz, p, k, 0, { directo: true, presupuesto_id: d.presupuesto_id }, function (f, body) {
+      var a = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; }, tot = raiz.querySelector('#ps0-tot'), auto = body.respuesta === 'Autorizo';
+      f.innerHTML = '<div class="aviso ok">' + (auto ? '¡Listo! Recibimos tu autorización. Eisen Garage te confirma pronto.' : '¡Gracias! Recibimos tu respuesta. Eisen Garage te va a contactar.') + '</div>';
+      Array.prototype.forEach.call(raiz.querySelectorAll('.ps0-sel,.ps0-et'), function (x) { x.disabled = true; });
+      if (!auto) return;
+      var c = raiz.querySelector('#pgComp'); if (c) c.innerHTML = EG.comprobanteHtml({ codigo: p.codigo, nombre: body.nombre, cuando: EG.fecha(EG.hoy()) + ', ' + z(a.getHours()) + ':' + z(a.getMinutes()), total: Number(String(tot ? tot.textContent : '').replace(/\D/g, '')) });
+      var b = raiz.querySelector('[data-pdf]'); if (b) b.textContent = 'Guardar comprobante (PDF)';
+    });
+    if (opc.previa) return; // en EG Registro es solo para mirar
     var b = raiz.querySelector('[data-pdf]'); if (b) b.addEventListener('click', function () { EG.imprimir(raiz, 'Eisen Garage ' + (d.codigo || '') + ' · ' + (d.para || '')); });
   };
 
